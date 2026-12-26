@@ -25,11 +25,18 @@ export async function pickSaveFile(title = "Choose a game save file"): Promise<s
     directory: false,
     title,
     filters: [
+      { name: "All Files", extensions: ["*"] },
       {
-        name: "Supported Save & Config Files",
+        name: "SQLite Databases",
+        extensions: ["db", "sqlite", "sqlite3", "db3", "s3db", "sl3"],
+      },
+      {
+        name: "Common Save & Config Files",
         extensions: [
           "save",
           "sav",
+          "gvas",
+          "es3",
           "json",
           "xml",
           "rws",
@@ -50,15 +57,13 @@ export async function pickSaveFile(title = "Choose a game save file"): Promise<s
           "vdf",
           "acf",
           "plist",
-          "db",
-          "sqlite",
-          "sqlite3",
+          "nbt",
+          "timber",
           "txt",
           "dat",
           "gz",
         ],
       },
-      { name: "All Files", extensions: ["*"] },
     ],
   });
   return typeof selected === "string" ? selected : null;

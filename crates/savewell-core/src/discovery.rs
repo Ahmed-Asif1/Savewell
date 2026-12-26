@@ -50,6 +50,8 @@ struct RecentFiles {
 const UNIVERSAL_EXTS: &[&str] = &[
     "save",
     "sav",
+    "gvas",
+    "es3",
     "json",
     "xml",
     "rws",
@@ -71,6 +73,12 @@ const UNIVERSAL_EXTS: &[&str] = &[
     "db",
     "sqlite",
     "sqlite3",
+    "db3",
+    "s3db",
+    "sl3",
+    "nbt",
+    "timber",
+    "zip",
     "dat",
 ];
 
@@ -380,7 +388,7 @@ pub fn discover_known_saves() -> Vec<DiscoveredSave> {
                 .and_then(|n| n.to_str())
                 .unwrap_or("Custom Game")
                 .to_string();
-            for item in discover_generic_dir(&folder, &game_name, 2, 24) {
+            for item in discover_generic_dir(&folder, &game_name, 4, 24) {
                 push_unique(item);
             }
         }
@@ -604,6 +612,11 @@ fn walk_exts(
     for entry in read_dir.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if matches!(name, ".git" | "node_modules" | "target" | "__pycache__") {
+                    continue;
+                }
+            }
             walk_exts(&path, game_name, exts, depth + 1, max_depth, limit, out);
         } else if path.is_file() {
             let ext = path
@@ -705,6 +718,13 @@ fn generic_entry_for_file(path: &Path, game_name: &str) -> Option<DiscoveredSave
         .trim_end_matches(".v2")
         .trim_end_matches(".v3")
         .trim_end_matches(".plist")
+        .trim_end_matches(".sqlite3")
+        .trim_end_matches(".sqlite")
+        .trim_end_matches(".s3db")
+        .trim_end_matches(".db3")
+        .trim_end_matches(".sl3")
+        .trim_end_matches(".db")
+        .trim_end_matches(".gvas")
         .replace('_', " ");
 
     Some(DiscoveredSave {
