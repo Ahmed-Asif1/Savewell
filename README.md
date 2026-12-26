@@ -93,7 +93,8 @@ Want Antigravity, Claude Code, Codex, or Cursor to inspect, compare, or gently a
 }
 ```
 
-The MCP server exposes **9 hardened tools** (`discover_saves`, `inspect_save`, `get_value`, `search_save`, `compare_saves`, `preview_patch`, `apply_patch`, `list_backups`, `restore_backup`):
+The MCP server exposes **13 hardened tools**, **2 MCP resources** (`savewell://guide`, `savewell://approved-folders`), and **2 workflow prompts** (`gentle-save-boost`, `find-hidden-stat`):
+- Tools: `list_approved_folders`, `discover_saves`, `inspect_save` (returns smart categorized summaries for any game), `list_children` (paginated browsing), `get_value`, `search_save`, `compare_saves`, `preview_patch`, `apply_patch`, `apply_recipe`, `create_snapshot`, `list_backups`, and `restore_backup`.
 - Agents can only access **folders you explicitly approve** (`savewell-cli approve-folder <path>` or folders added in the app); path traversal (`..`) and symlink escapes are blocked.
 - Every write requires a deterministic **two-phase `preview_id`** from `preview_patch`.
 - Integers larger than 53 bits are returned safely as **strings** so JSON/JavaScript clients never silently round 64-bit IDs.

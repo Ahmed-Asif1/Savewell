@@ -2,8 +2,9 @@
 use crate::backup::{atomic_write_verified, blake3_hex, create_backup, BackupEntry};
 use crate::error::{Result, SavewellError};
 use crate::format::{
-    clausewitz::patch_clausewitz_ops, decode_bytes, encode_value, replace_zip_entry,
-    vdf::patch_vdf_text, wrap_raw_json, xml::apply_surgical_xml_patches, FormatKind, ZipContext,
+    clausewitz::patch_clausewitz_ops, decode_bytes, encode_value, patch_ini_text,
+    replace_zip_entry, vdf::patch_vdf_text, wrap_raw_json, xml::apply_surgical_xml_patches,
+    FormatKind, ZipContext,
 };
 #[cfg(feature = "os")]
 use crate::guard::detect_running_process;
@@ -441,6 +442,18 @@ impl SaveDocument {
                 Some(patched_vdf),
                 true,
             ));
+        }
+
+        if self.format == FormatKind::Ini {
+            if let Some(orig_text) = self.raw_text.as_deref() {
+                let patched_ini = patch_ini_text(orig_text, expanded_ops)?;
+                return Ok((
+                    patched_ini.as_bytes().to_vec(),
+                    None,
+                    Some(patched_ini),
+                    true,
+                ));
+            }
         }
 
         let mut cloned = self.root()?.clone();

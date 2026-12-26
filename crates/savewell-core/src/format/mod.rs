@@ -197,10 +197,10 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
 
     // 1b. Binary Apple Property List (`bplist00`)
     if bytes.len() >= 8 && &bytes[0..8] == b"bplist00" {
-        if let Ok(pl) = plist::from_bytes::<Value>(bytes) {
+        if let Ok(pl) = plist::Value::from_reader(Cursor::new(bytes)) {
             return Ok(DecodedSave {
                 format: FormatKind::PlistBinary,
-                value: Some(pl),
+                value: Some(plist_to_json(pl)),
                 raw_json: None,
                 raw_text: None,
                 zip_ctx: None,
@@ -330,10 +330,10 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
 
     // 6a-pre. Apple XML Property List (`.plist` / macOS Unity PlayerPrefs)
     if trimmed.contains("<!DOCTYPE plist") || (ext == "plist" && trimmed.starts_with('<')) {
-        if let Ok(pl) = plist::from_bytes::<Value>(stripped) {
+        if let Ok(pl) = plist::Value::from_reader(Cursor::new(stripped)) {
             return Ok(DecodedSave {
                 format: FormatKind::PlistXml,
-                value: Some(pl),
+                value: Some(plist_to_json(pl)),
                 raw_json: None,
                 raw_text: None,
                 zip_ctx: None,
@@ -816,13 +816,15 @@ pub fn encode_value(value: &Value, format: FormatKind, pretty: bool) -> Result<V
         FormatKind::Yaml => Ok(yaml::encode_json_to_yaml(value)?.into_bytes()),
         FormatKind::PlistXml => {
             let mut out = Vec::new();
-            plist::to_writer_xml(&mut out, value)
+            let pl = json_to_plist(value);
+            pl.to_writer_xml(&mut out)
                 .map_err(|e| SavewellError::Serialize(format!("Plist XML encode error: {e}")))?;
             Ok(out)
         }
         FormatKind::PlistBinary => {
             let mut out = Vec::new();
-            plist::to_writer_binary(&mut out, value)
+            let pl = json_to_plist(value);
+            pl.to_writer_binary(&mut out)
                 .map_err(|e| SavewellError::Serialize(format!("Plist binary encode error: {e}")))?;
             Ok(out)
         }
@@ -987,6 +989,149 @@ fn json_to_ini(value: &Value) -> Result<String> {
         }
     }
     Ok(out)
+}
+
+/// Comment- and order-preserving surgical line patcher for INI / CFG / Java `.properties`.
+pub fn patch_ini_text(original: &str, ops: &[crate::patch::PatchOp]) -> Result<String> {
+    let mut targets: Vec<(String, String, Value)> = Vec::new();
+    for op in ops {
+        let crate::patch::PatchOp::Set { pointer, value, .. } = op else {
+            continue;
+        };
+        let tokens = crate::patch::decode_pointer_tokens(pointer)?;
+        match tokens.as_slice() {
+            [k] => targets.push((String::new(), k.clone(), value.clone())),
+            [sec, k] => targets.push((sec.clone(), k.clone(), value.clone())),
+            _ => {
+                return Err(SavewellError::Validation(format!(
+                    "INI supports top-level or [Section]/key fields only: {pointer}"
+                )));
+            }
+        }
+    }
+
+    let mut out = String::with_capacity(original.len() + 64);
+    let mut current_section = String::new();
+    let mut matched = vec![false; targets.len()];
+
+    for segment in original.split_inclusive('\n') {
+        let trimmed = segment.trim();
+        let ending = if segment.ends_with("\r\n") {
+            "\r\n"
+        } else if segment.ends_with('\n') {
+            "\n"
+        } else {
+            ""
+        };
+
+        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
+            current_section = trimmed[1..trimmed.len() - 1].trim().to_string();
+            out.push_str(segment);
+            continue;
+        }
+
+        if !trimmed.is_empty() && !trimmed.starts_with(';') && !trimmed.starts_with('#') {
+            if let Some((raw_k, raw_v)) = trimmed.split_once('=') {
+                let key = raw_k.trim();
+                if let Some((idx, (_, _, new_val))) = targets
+                    .iter()
+                    .enumerate()
+                    .find(|(_, (sec, k, _))| sec == &current_section && k == key)
+                {
+                    let was_quoted = raw_v.trim().starts_with('"') && raw_v.trim().ends_with('"');
+                    let formatted = if was_quoted && new_val.is_string() {
+                        format!("\"{}\"", ini_value_str(new_val))
+                    } else {
+                        ini_value_str(new_val)
+                    };
+                    let sep = if raw_k.ends_with(' ') || raw_v.starts_with(' ') {
+                        " = "
+                    } else {
+                        "="
+                    };
+                    out.push_str(&format!("{key}{sep}{formatted}{ending}"));
+                    matched[idx] = true;
+                    continue;
+                }
+            }
+        }
+
+        out.push_str(segment);
+    }
+
+    // Append any newly added keys cleanly if not found in existing file
+    for (idx, (sec, k, val)) in targets.iter().enumerate() {
+        if !matched[idx] {
+            if !out.ends_with('\n') && !out.is_empty() {
+                out.push('\n');
+            }
+            if !sec.is_empty() && sec != &current_section {
+                out.push_str(&format!("\n[{sec}]\n"));
+                current_section = sec.clone();
+            }
+            out.push_str(&format!("{k}={}\n", ini_value_str(val)));
+        }
+    }
+
+    Ok(out)
+}
+
+fn plist_to_json(v: plist::Value) -> Value {
+    match v {
+        plist::Value::Array(arr) => Value::Array(arr.into_iter().map(plist_to_json).collect()),
+        plist::Value::Dictionary(dict) => {
+            let mut out = Map::new();
+            for (k, val) in dict {
+                out.insert(k, plist_to_json(val));
+            }
+            Value::Object(out)
+        }
+        plist::Value::Boolean(b) => Value::Bool(b),
+        plist::Value::Data(bytes) => Value::String(base64_encode(&bytes)),
+        plist::Value::Date(d) => Value::String(d.to_xml_format()),
+        plist::Value::Real(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        plist::Value::Integer(i) => {
+            if let Some(s) = i.as_signed() {
+                Value::Number(s.into())
+            } else if let Some(u) = i.as_unsigned() {
+                Value::Number(u.into())
+            } else {
+                Value::Null
+            }
+        }
+        plist::Value::String(s) => Value::String(s),
+        plist::Value::Uid(u) => Value::Number(u.get().into()),
+        _ => Value::Null,
+    }
+}
+
+fn json_to_plist(v: &Value) -> plist::Value {
+    match v {
+        Value::Null => plist::Value::String(String::new()),
+        Value::Bool(b) => plist::Value::Boolean(*b),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                plist::Value::Integer(i.into())
+            } else if let Some(u) = n.as_u64() {
+                plist::Value::Integer(u.into())
+            } else if let Some(f) = n.as_f64() {
+                plist::Value::Real(f)
+            } else {
+                plist::Value::String(n.to_string())
+            }
+        }
+        Value::String(s) => plist::Value::String(s.clone()),
+        Value::Array(arr) => plist::Value::Array(arr.iter().map(json_to_plist).collect()),
+        Value::Object(map) => {
+            let mut dict = plist::Dictionary::new();
+            for (k, val) in map {
+                dict.insert(k.clone(), json_to_plist(val));
+            }
+            plist::Value::Dictionary(dict)
+        }
+    }
 }
 
 fn ini_value_str(v: &Value) -> String {

@@ -2,6 +2,15 @@
 
 All notable changes to Savewell are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-26
+
+### Added & Improved
+- **Deep Paradox Player Extraction & Surgical Editing:** EU4 (`countries -> TAG`), Victoria II (multi-line `TAG=\n{`), and Stellaris (`country -> 0` + `standard_economy_module -> resources`) now automatically surface the active player's real `treasury`, `manpower`, `sailors`, `prestige`, `stability`, `legitimacy`, `research_points`, `leadership`, `energy`, `minerals`, and `alloys` deep inside 20–130 MB saves and surgically edit only the targeted line.
+- **Comment-Preserving INI / CFG / `.properties` Patching:** Editing Unreal `GameUserSettings.ini`, Bethesda INIs, or Godot `ConfigFile` saves now patches lines in place while preserving every `#` and `;` comment and key order.
+- **Upgraded MCP Server (13 Tools + Resources + Prompts):** Added `list_children`, `create_snapshot`, `apply_recipe`, and `list_approved_folders`, enriched `inspect_save` with `smart` categorized summaries for every non-profiled game, added `resources/list` + `resources/read` and `prompts/list` + `prompts/get`, and added actionable folder-approval remediation hints on access denials.
+- **13-Game End-to-End Test Corpus:** Added automated round-trip integration tests covering EU4, Victoria II, Stellaris, Stardew Valley XML, RimWorld XML, RPG Maker MV/MZ LZ-String, Minecraft GZIP-NBT, Unity ES3 (Mad Games Tycoon 2), Disco Elysium ZIP-JSON, comment-preserving INI, YAML, Valve VDF, and Apple Binary/XML Plist.
+- **Topbar Responsiveness:** Fixed segmented tab clipping on narrower windows.
+
 ## [0.1.1] - 2026-12-26
 
 ### Changed
