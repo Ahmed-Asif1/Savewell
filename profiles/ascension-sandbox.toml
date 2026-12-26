@@ -1,0 +1,54 @@
+# Savewell Declarative Game Profile (data only — no code)
+id = "ascension-sandbox"
+name = "Ascension Sandbox"
+developer = "AscensionSandbox"
+engine = "Godot 4 (.NET)"
+format = "gzip_json"
+supported_versions = [40]
+process_names = ["AscensionSandbox"]
+
+[save_paths]
+windows = ["%APPDATA%/SandboxCultivation/saves"]
+macos = ["~/Library/Application Support/SandboxCultivation/saves"]
+linux = ["~/.local/share/SandboxCultivation/saves"]
+
+[detection]
+file_patterns = ["*.save", "*.slot*.sav"]
+required_keys = ["Version", "Characters", "PlayerId", "Map", "QiEra"]
+
+[defaults]
+element = "Metal"
+item_kind = "Material"
+cultivation_path = "Qi"
+dao_heart = 50
+foundation = 50
+spirit_stones = 0
+physique_id = "ordinary"
+difficulty = "Normal"
+
+[enums]
+elements = ["Metal", "Wood", "Water", "Fire", "Earth", "Wind", "Lightning", "Ice", "Neutral"]
+traits = [
+  "Ambitious", "Cautious", "Compassionate", "Ruthless", "Arrogant",
+  "Humble", "Greedy", "Honorable", "Treacherous", "Diligent",
+  "Lazy", "Reclusive", "Lustful", "Vengeful",
+]
+daos = [
+  "Metal", "Wood", "Water", "Fire", "Earth", "Wind", "Lightning", "Ice",
+  "Sword", "Body", "Space", "Yin", "Yang", "Karma", "Poison", "Sound",
+  "Time", "Saber", "Spear", "Bow", "Illusion", "Soul", "Devouring",
+  "Staff", "Hammer", "Whip",
+]
+professions = [
+  "Alchemy", "Forging", "Talismans", "Formations", "Puppetry",
+  "Herbalism", "Divination", "Gu", "Taming", "Scholarship", "Cooking",
+]
+difficulties = [
+  "Normal", "Sandbox", "Easy", "Hard", "VeryHard",
+  "Insane", "Impossible", "ChallengeTheHeavens", "DefyTheHeavensWill",
+]
+fates = [
+  "None", "LoneStar", "Emperor", "PeachBlossoms", "FatedOne",
+  "LoversNeverJoined", "SwornEnemy", "SmoothRoad", "LateVessel",
+  "Slaughter", "LuckyStar", "BorrowedLife", "NoFate", "Unenvied",
+]

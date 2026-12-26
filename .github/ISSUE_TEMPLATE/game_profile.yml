@@ -1,0 +1,30 @@
+name: Request a Game Profile
+description: Ask for first-class support for an offline single-player game.
+labels: ["game-profile"]
+body:
+  - type: input
+    id: game-name
+    attributes:
+      label: Game name
+      placeholder: "e.g., Stardew Valley"
+    validations:
+      required: true
+  - type: input
+    id: save-location
+    attributes:
+      label: Default save folder path
+      placeholder: "e.g., %AppData%\\MyGame\\saves"
+    validations:
+      required: true
+  - type: input
+    id: save-format
+    attributes:
+      label: Save format (if known)
+      placeholder: "e.g., JSON, GZIP-JSON, ZIP, INI, Paradox Clausewitz"
+  - type: textarea
+    id: fields
+    attributes:
+      label: Which fields would you like to edit?
+      description: List the stats or resources that matter most (e.g., currency, attributes, traits). Do not upload copyrighted game files.
+    validations:
+      required: true

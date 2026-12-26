@@ -1,0 +1,9 @@
+originals/
+target/
+dist/
+ui/node_modules/
+ui/dist/
+.savewell-backups/
+*.tmp
+.DS_Store
+Thumbs.db

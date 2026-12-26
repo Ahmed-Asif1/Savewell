@@ -1,0 +1,16 @@
+name: Feature Request
+description: Suggest an improvement to Savewell's desktop app, CLI, or MCP tools.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would make Savewell more helpful?
+      description: Describe the workflow or problem you'd like solved in plain English.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed solution (optional)
+      description: Share how you imagine it working.

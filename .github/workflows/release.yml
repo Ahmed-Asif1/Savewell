@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build UI & Release Binaries
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          cargo build --release -p savewell-cli -p savewell-desktop
+      - name: Package Portable Windows Bundle
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          ./scripts/package-release.ps1 -Version $ver
+      - name: Upload Windows Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/Savewell-*-windows-x64.zip
+            dist/SHA256SUMS.txt
+
+  build-macos:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+          - runner: macos-13
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build & Package macOS (${{ matrix.arch }})
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          cargo build --release -p savewell-cli -p savewell-desktop
+          VER="${GITHUB_REF_NAME#v}"
+          bash scripts/package-unix.sh "$VER" "macos-${{ matrix.arch }}"
+      - name: Upload macOS Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Savewell-*-macos-*.tar.gz
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build & Package Linux x64
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+          cargo build --release -p savewell-cli -p savewell-desktop
+          VER="${GITHUB_REF_NAME#v}"
+          bash scripts/package-unix.sh "$VER" "linux-x64"
+      - name: Upload Linux Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Savewell-*-linux-x64.tar.gz

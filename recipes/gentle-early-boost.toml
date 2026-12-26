@@ -1,0 +1,24 @@
+# Shareable Savewell Recipe (data only — always goes through preview -> approve -> apply)
+name = "Gentle Early Boost"
+game = "ascension-sandbox"
+description = "A moderate early-game tune-up that raises Comprehension, Spirit, Foundation, and starting Spirit Stones without touching Realm or Stage."
+
+[[edits]]
+label = "Comprehension"
+pointer = "/Characters/{player_id}/Attributes/Comprehension"
+value = 62
+
+[[edits]]
+label = "Spirit"
+pointer = "/Characters/{player_id}/Attributes/Spirit"
+value = 68
+
+[[edits]]
+label = "Foundation"
+pointer = "/Characters/{player_id}/Cultivation/Foundation"
+value = 80
+
+[[edits]]
+label = "Spirit Stones"
+pointer = "/Characters/{player_id}/SpiritStones"
+value = 15000

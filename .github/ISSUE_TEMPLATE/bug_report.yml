@@ -1,0 +1,30 @@
+name: Bug Report
+description: Report something that broke or behaved unexpectedly in Savewell.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us clearly what you were doing and what went wrong.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Savewell version
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game name & version (if applicable)
+      placeholder: "e.g., Ascension Sandbox 0.14.12"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Please do NOT upload personal save files containing private info or copyrighted game binaries.
+    validations:
+      required: true

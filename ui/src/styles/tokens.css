@@ -1,0 +1,96 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom (porcelain-alpine-jade) · contrast: pass · v2.0.0 */
+/* Critique: Original Porcelain-Mist + Alpine-Jade identity; smooth spring micro-motion, custom tactile sliders, zero jargon. */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", "Cascadia Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --color-frame: #e9eeec;
+  --color-bg: #f6f9f8;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #eff4f2;
+  --color-surface-hover: #e1eae6;
+  --color-surface-active: #d6e2dd;
+
+  --color-border: rgba(18, 28, 25, 0.08);
+  --color-border-strong: rgba(18, 28, 25, 0.16);
+
+  --color-ink: #121c19;
+  --color-ink-secondary: #41524c;
+  --color-ink-muted: #5e706a;
+
+  --color-accent: #166a55;
+  --color-accent-hover: #105544;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: rgba(22, 106, 85, 0.1);
+  --color-accent-ring: rgba(22, 106, 85, 0.26);
+
+  --color-warning: #8f5b00;
+  --color-warning-soft: rgba(143, 91, 0, 0.1);
+  --color-danger: #b8332a;
+  --color-danger-soft: rgba(184, 51, 42, 0.1);
+  --color-success: #166a55;
+  --color-success-soft: rgba(22, 106, 85, 0.11);
+
+  --color-focus: #166a55;
+  --color-backdrop: rgba(14, 22, 19, 0.34);
+  --shadow-subtle: 0 1px 2px rgba(14, 22, 19, 0.05);
+  --shadow-frame: 0 2px 14px rgba(14, 22, 19, 0.06);
+  --shadow-thumb: 0 1px 4px rgba(14, 22, 19, 0.22);
+  --shadow-sheet: 0 22px 56px rgba(14, 22, 19, 0.16);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 130ms;
+  --dur-short: 220ms;
+}
+
+[data-theme="dark"] {
+  --color-frame: #0d1311;
+  --color-bg: #131b19;
+  --color-surface: #1a2421;
+  --color-surface-subtle: #111816;
+  --color-surface-hover: #22302b;
+  --color-surface-active: #2b3c36;
+
+  --color-border: rgba(235, 242, 239, 0.09);
+  --color-border-strong: rgba(235, 242, 239, 0.18);
+
+  --color-ink: #ebf2ef;
+  --color-ink-secondary: #bccbc5;
+  --color-ink-muted: #8ea19a;
+
+  --color-accent: #3ec4a1;
+  --color-accent-hover: #53d3b1;
+  --color-accent-ink: #0a1411;
+  --color-accent-soft: rgba(62, 196, 161, 0.16);
+  --color-accent-ring: rgba(62, 196, 161, 0.32);
+
+  --color-warning: #f0be4a;
+  --color-warning-soft: rgba(240, 190, 74, 0.14);
+  --color-danger: #ff7970;
+  --color-danger-soft: rgba(255, 121, 112, 0.14);
+  --color-success: #3ec4a1;
+  --color-success-soft: rgba(62, 196, 161, 0.16);
+
+  --color-focus: #3ec4a1;
+  --color-backdrop: rgba(0, 0, 0, 0.56);
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-frame: 0 2px 16px rgba(0, 0, 0, 0.4);
+  --shadow-thumb: 0 1px 5px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.62);
+}
+
+::selection {
+  background-color: var(--color-accent-soft);
+  color: var(--color-ink);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
