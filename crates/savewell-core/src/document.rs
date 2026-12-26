@@ -92,6 +92,7 @@ pub struct SaveDocument {
     pub blake3: String,
     pub raw_json: Option<Vec<u8>>,
     pub raw_text: Option<String>,
+    pub raw_binary: Option<Vec<u8>>,
     pub zip_ctx: Option<ZipContext>,
     /// Lazily parsed full JSON DOM — untouched on fast zero-copy opens/edits of huge saves!
     lazy_root: OnceLock<Value>,
@@ -129,6 +130,7 @@ impl SaveDocument {
             blake3: hash,
             raw_json: decoded.raw_json,
             raw_text: decoded.raw_text,
+            raw_binary: decoded.raw_binary,
             zip_ctx: decoded.zip_ctx,
             lazy_root,
         })
@@ -219,8 +221,26 @@ impl SaveDocument {
             .unwrap_or("unknown")
             .to_string();
 
+        let dyn_prof = if self.profile == ProfileId::Generic {
+            crate::profile::dynamic::match_dynamic_profile(self)
+        } else {
+            None
+        };
+
+        let profile_label = dyn_prof
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| self.profile.display_name().to_string());
+
         #[cfg(feature = "os")]
-        let running_process_name = detect_running_process(self.profile.process_names());
+        let running_process_name = {
+            if let Some(ref p) = dyn_prof {
+                let refs: Vec<&str> = p.process_names.iter().map(String::as_str).collect();
+                detect_running_process(&refs)
+            } else {
+                detect_running_process(self.profile.process_names())
+            }
+        };
         #[cfg(not(feature = "os"))]
         let running_process_name: Option<String> = None;
 
@@ -231,7 +251,7 @@ impl SaveDocument {
             format_label: self.format.display_name().to_string(),
             technical_format: self.format.technical_name().to_string(),
             profile: self.profile,
-            profile_label: self.profile.display_name().to_string(),
+            profile_label,
             size_bytes: self.size_bytes,
             blake3: self.blake3.clone(),
             read_only_reason: self.read_only_reason(),
@@ -456,6 +476,16 @@ impl SaveDocument {
             }
         }
 
+        #[cfg(feature = "os")]
+        if self.format == FormatKind::Sqlite {
+            let orig_db = self
+                .raw_binary
+                .as_deref()
+                .ok_or_else(|| SavewellError::Serialize("Missing SQLite binary buffer".into()))?;
+            let patched_db = crate::format::sqlite::patch_sqlite_bytes(orig_db, expanded_ops)?;
+            return Ok((patched_db, None, None, true));
+        }
+
         let mut cloned = self.root()?.clone();
         apply_patches_to_value(&mut cloned, expanded_ops)?;
 
@@ -476,7 +506,15 @@ impl SaveDocument {
         }
 
         if !opts.force_if_running {
-            if let Some(proc_name) = detect_running_process(self.profile.process_names()) {
+            let running = if self.profile == ProfileId::Generic {
+                crate::profile::dynamic::match_dynamic_profile(self).and_then(|p| {
+                    let refs: Vec<&str> = p.process_names.iter().map(String::as_str).collect();
+                    detect_running_process(&refs)
+                })
+            } else {
+                detect_running_process(self.profile.process_names())
+            };
+            if let Some(proc_name) = running {
                 return Err(SavewellError::GameRunning(proc_name));
             }
         }
@@ -514,6 +552,9 @@ impl SaveDocument {
         self.raw_json = new_raw;
         if let Some(t) = new_text {
             self.raw_text = Some(t);
+        }
+        if self.format == FormatKind::Sqlite {
+            self.raw_binary = Some(encoded.clone());
         }
         self.blake3 = blake3_hex(&encoded);
         self.size_bytes = encoded.len() as u64;

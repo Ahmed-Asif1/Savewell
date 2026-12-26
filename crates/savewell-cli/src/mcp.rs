@@ -2,8 +2,8 @@ use anyhow::Result;
 use savewell_core::{
     analyze_generic_save, approved_agent_folders, compare_values, create_backup,
     discover_known_saves, extract_ascension_view, list_backups, restore_backup,
-    surgical::raw_value_info, verify_path_allowed, CommitOptions, PatchOp, ProfileId, Recipe,
-    SaveDocument,
+    save_dynamic_profile, surgical::raw_value_info, verify_path_allowed, CommitOptions,
+    DynamicProfile, PatchOp, ProfileId, Recipe, SaveDocument,
 };
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
@@ -432,6 +432,34 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["path", "backup_id"]
             }
+        },
+        {
+            "name": "save_profile",
+            "description": "Craft and persist a reusable, data-only TOML game profile into Savewell's local profiles folder so any future save from that game opens with plain-English labels, categories, and running-game guards automatically.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Short slug (e.g. 'mayor-game')" },
+                    "name": { "type": "string", "description": "Display game name" },
+                    "process_names": { "type": "array", "items": { "type": "string" } },
+                    "detect_pointers": { "type": "array", "items": { "type": "string" } },
+                    "title_pointer": { "type": "string" },
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "pointer": { "type": "string" },
+                                "label": { "type": "string" },
+                                "category": { "type": "string" },
+                                "description": { "type": "string" }
+                            },
+                            "required": ["pointer", "label", "category"]
+                        }
+                    }
+                },
+                "required": ["id", "name", "detect_pointers", "fields"]
+            }
         }
     ])
 }
@@ -662,6 +690,17 @@ fn dispatch_tool(
             let backup_id = req_str(args, "backup_id")?;
             let restored = restore_backup(path, backup_id).map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(restored).map_err(|e| e.to_string())?)
+        }
+        "save_profile" => {
+            let profile: DynamicProfile = serde_json::from_value(args.clone())
+                .map_err(|e| format!("Invalid profile definition: {e}"))?;
+            let saved_path = save_dynamic_profile(&profile).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "saved_path": saved_path,
+                "id": profile.id,
+                "name": profile.name,
+                "field_count": profile.fields.len()
+            }))
         }
         _ => Err(format!("Unknown tool: {name}")),
     }

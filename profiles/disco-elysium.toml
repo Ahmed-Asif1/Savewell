@@ -1,0 +1,34 @@
+id = "disco-elysium"
+name = "Disco Elysium"
+process_names = ["disco"]
+detect_pointers = ["/playerCharacter/Money", "/playerCharacter/SkillPoints"]
+
+[[fields]]
+pointer = "/playerCharacter/Money"
+label = "Reál (Cents)"
+category = "Resources"
+description = "Stored in hundredths (2200 = 22.00 Reál)"
+
+[[fields]]
+pointer = "/playerCharacter/SkillPoints"
+label = "Skill Points"
+category = "Stats"
+description = "Unspent skill points"
+
+[[fields]]
+pointer = "/playerCharacter/XpAmount"
+label = "Experience (XP)"
+category = "Progress"
+description = "Current experience toward next skill point"
+
+[[fields]]
+pointer = "/playerCharacter/Health"
+label = "Health"
+category = "Stats"
+description = "Current physical endurance"
+
+[[fields]]
+pointer = "/playerCharacter/Morale"
+label = "Morale"
+category = "Stats"
+description = "Current volition morale"

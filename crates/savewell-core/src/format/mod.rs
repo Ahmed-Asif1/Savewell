@@ -1,5 +1,8 @@
 pub mod clausewitz;
+pub mod gvas;
 pub mod nbt;
+#[cfg(feature = "os")]
+pub mod sqlite;
 pub mod vdf;
 pub mod xml;
 pub mod yaml;
@@ -53,6 +56,8 @@ pub enum FormatKind {
     PlistBinary,
     Nbt,
     GzipNbt,
+    Gvas,
+    Sqlite,
     Clausewitz,
     ZipClausewitz,
     Toml,
@@ -77,6 +82,8 @@ impl FormatKind {
             FormatKind::Vdf => "Valve KeyValues file",
             FormatKind::PlistXml | FormatKind::PlistBinary => "macOS Property List",
             FormatKind::Nbt | FormatKind::GzipNbt => "Minecraft / Voxel NBT",
+            FormatKind::Gvas => "Unreal Engine save",
+            FormatKind::Sqlite => "SQLite database save",
             FormatKind::Clausewitz | FormatKind::ZipClausewitz => "Paradox strategy save",
             FormatKind::Toml | FormatKind::Ini => "Settings save",
         }
@@ -102,6 +109,8 @@ impl FormatKind {
             FormatKind::PlistBinary => "Apple Plist (Binary)",
             FormatKind::Nbt => "NBT",
             FormatKind::GzipNbt => "GZIP-NBT",
+            FormatKind::Gvas => "Unreal GVAS",
+            FormatKind::Sqlite => "SQLite 3",
             FormatKind::Clausewitz => "Paradox Clausewitz",
             FormatKind::ZipClausewitz => "ZIP-Clausewitz",
             FormatKind::Toml => "TOML",
@@ -138,6 +147,7 @@ pub struct DecodedSave {
     pub value: Option<Value>,
     pub raw_json: Option<Vec<u8>>,
     pub raw_text: Option<String>,
+    pub raw_binary: Option<Vec<u8>>,
     pub zip_ctx: Option<ZipContext>,
     pub pretty: bool,
 }
@@ -160,6 +170,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: None,
                 raw_json: Some(raw),
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: None,
                 pretty,
             });
@@ -171,6 +182,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: Some(val),
                     raw_json: None,
                     raw_text: None,
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty: true,
                 });
@@ -185,6 +197,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: Some(val),
                     raw_json: None,
                     raw_text: Some(text.to_string()),
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty: true,
                 });
@@ -203,6 +216,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: Some(plist_to_json(pl)),
                 raw_json: None,
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: None,
                 pretty: true,
             });
@@ -217,10 +231,40 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: Some(val),
                 raw_json: None,
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: None,
                 pretty: true,
             });
         }
+    }
+
+    // 1d. Unreal Engine GVAS (`.sav`, magic `GVAS`)
+    if gvas::looks_like_gvas(bytes) {
+        let val = gvas::decode_gvas_to_json(bytes)?;
+        return Ok(DecodedSave {
+            format: FormatKind::Gvas,
+            value: Some(val),
+            raw_json: None,
+            raw_text: None,
+            raw_binary: None,
+            zip_ctx: None,
+            pretty: true,
+        });
+    }
+
+    // 1e. SQLite 3 database saves (`.db`, `.sqlite`, `.sav`, magic `SQLite format 3\0`)
+    #[cfg(feature = "os")]
+    if sqlite::looks_like_sqlite(bytes) {
+        let val = sqlite::decode_sqlite_bytes(bytes)?;
+        return Ok(DecodedSave {
+            format: FormatKind::Sqlite,
+            value: Some(val),
+            raw_json: None,
+            raw_text: None,
+            raw_binary: Some(bytes.to_vec()),
+            zip_ctx: None,
+            pretty: true,
+        });
     }
 
     // 2. Zstd magic: 28 B5 2F FD
@@ -240,6 +284,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: None,
             raw_json: Some(raw),
             raw_text: None,
+            raw_binary: None,
             zip_ctx: None,
             pretty,
         });
@@ -263,6 +308,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: None,
                     raw_json: Some(raw),
                     raw_text: None,
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty,
                 });
@@ -287,6 +333,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: None,
                     raw_json: Some(raw),
                     raw_text: None,
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty,
                 });
@@ -316,6 +363,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: Some(summary),
                 raw_json: None,
                 raw_text: Some(text),
+                raw_binary: None,
                 zip_ctx: None,
                 pretty: true,
             });
@@ -336,6 +384,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: Some(plist_to_json(pl)),
                 raw_json: None,
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: None,
                 pretty: true,
             });
@@ -350,6 +399,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: Some(parsed),
             raw_json: None,
             raw_text: Some(text.to_string()),
+            raw_binary: None,
             zip_ctx: None,
             pretty: true,
         });
@@ -364,6 +414,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: None,
                 raw_json: Some(stripped.to_vec()),
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: None,
                 pretty,
             });
@@ -376,6 +427,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: Some(parsed),
                     raw_json: Some(stripped.to_vec()),
                     raw_text: None,
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty,
                 });
@@ -398,6 +450,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                         value: None,
                         raw_json: Some(raw),
                         raw_text: None,
+                        raw_binary: None,
                         zip_ctx: None,
                         pretty,
                     });
@@ -418,6 +471,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                             value: None,
                             raw_json: Some(raw),
                             raw_text: None,
+                            raw_binary: None,
                             zip_ctx: None,
                             pretty,
                         });
@@ -430,6 +484,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                     value: None,
                     raw_json: Some(decoded),
                     raw_text: None,
+                    raw_binary: None,
                     zip_ctx: None,
                     pretty,
                 });
@@ -445,6 +500,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 value: Some(parsed),
                 raw_json: None,
                 raw_text: Some(text.to_string()),
+                raw_binary: None,
                 zip_ctx: None,
                 pretty: true,
             });
@@ -459,6 +515,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: Some(parsed),
             raw_json: None,
             raw_text: Some(text.to_string()),
+            raw_binary: None,
             zip_ctx: None,
             pretty: true,
         });
@@ -474,6 +531,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: Some(toml_item_to_json(doc.as_item())),
             raw_json: None,
             raw_text: None,
+            raw_binary: None,
             zip_ctx: None,
             pretty: true,
         });
@@ -486,6 +544,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: Some(parse_ini_to_json(text)),
             raw_json: None,
             raw_text: Some(text.to_string()),
+            raw_binary: None,
             zip_ctx: None,
             pretty: true,
         });
@@ -497,6 +556,7 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
             value: Some(toml_item_to_json(doc.as_item())),
             raw_json: None,
             raw_text: None,
+            raw_binary: None,
             zip_ctx: None,
             pretty: true,
         });
@@ -567,6 +627,7 @@ fn try_decode_zip(bytes: &[u8], zip_offset: usize) -> Result<Option<DecodedSave>
                 value: None,
                 raw_json: Some(raw),
                 raw_text: None,
+                raw_binary: None,
                 zip_ctx: Some(ZipContext {
                     original_bytes: bytes.to_vec(),
                     zip_offset,
@@ -589,6 +650,7 @@ fn try_decode_zip(bytes: &[u8], zip_offset: usize) -> Result<Option<DecodedSave>
             value: Some(summary),
             raw_json: None,
             raw_text: Some(text),
+            raw_binary: None,
             zip_ctx: Some(ZipContext {
                 original_bytes: bytes.to_vec(),
                 zip_offset,
@@ -833,6 +895,7 @@ pub fn encode_value(value: &Value, format: FormatKind, pretty: bool) -> Result<V
             let raw = nbt::encode_json_to_nbt(value)?;
             wrap_raw_json(&raw, FormatKind::GzipJson)
         }
+        FormatKind::Gvas => gvas::encode_json_to_gvas(value),
         _ => Err(SavewellError::Serialize(
             "Use document-aware encoder for container formats".into(),
         )),

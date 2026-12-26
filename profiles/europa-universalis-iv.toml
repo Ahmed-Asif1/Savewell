@@ -1,0 +1,89 @@
+id = "europa-universalis-iv"
+name = "Europa Universalis IV"
+process_names = ["eu4"]
+detect_pointers = ["/player", "/player_country/treasury"]
+title_pointer = "/displayed_country_name"
+
+[[fields]]
+pointer = "/player_country/treasury"
+label = "Treasury (Ducats)"
+category = "Resources"
+description = "National treasury gold reserves"
+
+[[fields]]
+pointer = "/player_country/manpower"
+label = "Manpower (Thousands)"
+category = "Resources"
+description = "Available military manpower pool"
+
+[[fields]]
+pointer = "/player_country/sailors"
+label = "Sailors"
+category = "Resources"
+description = "Available naval sailors"
+
+[[fields]]
+pointer = "/player_country/adm_power"
+label = "Administrative Power"
+category = "Resources"
+description = "Monarch administrative points"
+
+[[fields]]
+pointer = "/player_country/dip_power"
+label = "Diplomatic Power"
+category = "Resources"
+description = "Monarch diplomatic points"
+
+[[fields]]
+pointer = "/player_country/mil_power"
+label = "Military Power"
+category = "Resources"
+description = "Monarch military points"
+
+[[fields]]
+pointer = "/player_country/prestige"
+label = "Prestige"
+category = "Stats"
+description = "National prestige (-100 to 100)"
+
+[[fields]]
+pointer = "/player_country/stability"
+label = "Stability"
+category = "Stats"
+description = "National stability (-3 to 3)"
+
+[[fields]]
+pointer = "/player_country/legitimacy"
+label = "Legitimacy"
+category = "Stats"
+description = "Ruler legitimacy (0 to 100)"
+
+[[fields]]
+pointer = "/player_country/army_tradition"
+label = "Army Tradition"
+category = "Stats"
+description = "Military army tradition (0 to 100)"
+
+[[fields]]
+pointer = "/player_country/navy_tradition"
+label = "Navy Tradition"
+category = "Stats"
+description = "Naval tradition (0 to 100)"
+
+[[fields]]
+pointer = "/player_country/splendor"
+label = "Age Splendor"
+category = "Progress"
+description = "Current age splendor points"
+
+[[fields]]
+pointer = "/player_country/inflation"
+label = "Inflation"
+category = "Stats"
+description = "Current economic inflation percentage"
+
+[[fields]]
+pointer = "/date"
+label = "Current Date"
+category = "Progress"
+description = "In-game campaign date"

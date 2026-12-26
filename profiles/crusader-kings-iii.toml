@@ -1,0 +1,47 @@
+id = "crusader-kings-iii"
+name = "Crusader Kings III"
+process_names = ["ck3"]
+detect_pointers = ["/meta_data/meta_player_name"]
+title_pointer = "/meta_data/meta_player_name"
+
+[[fields]]
+pointer = "/player_ruler/gold"
+label = "Gold"
+category = "Resources"
+description = "Ruler treasury gold"
+
+[[fields]]
+pointer = "/player_ruler/prestige"
+label = "Prestige"
+category = "Stats"
+description = "Ruler prestige"
+
+[[fields]]
+pointer = "/player_ruler/piety"
+label = "Piety"
+category = "Stats"
+description = "Ruler piety"
+
+[[fields]]
+pointer = "/player_ruler/stress"
+label = "Stress"
+category = "Stats"
+description = "Current ruler stress level"
+
+[[fields]]
+pointer = "/player_ruler/dread"
+label = "Dread"
+category = "Stats"
+description = "Ruler dread (0 to 100)"
+
+[[fields]]
+pointer = "/date"
+label = "Campaign Date"
+category = "Progress"
+description = "Current in-game year and date"
+
+[[fields]]
+pointer = "/meta_data/meta_title_name"
+label = "Primary Title"
+category = "Identity"
+description = "Primary realm title"

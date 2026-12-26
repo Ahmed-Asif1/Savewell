@@ -377,3 +377,220 @@ fn unity_es3_mgt2_and_minecraft_nbt_and_binary_plist() {
     let pl_re = SaveDocument::open(&plist_path).unwrap();
     assert_eq!(pl_re.get_value("/Gold").unwrap().unwrap(), json!(1200));
 }
+
+#[test]
+fn eu4_monarch_powers_ck3_ruler_sqlite_and_dynamic_toml_profiles() {
+    let tmp = tempdir().unwrap();
+
+    // 1. EU4 monarch powers tuple (`powers={ 120 85 240 }`) + Dynamic TOML profile label match!
+    let eu4_path = tmp.path().join("eu4_powers.eu4");
+    let eu4_src = "EU4txt\ndate=1460.1.1\nplayer=\"MOR\"\ndisplayed_country_name=\"Morocco\"\ncountries={\n\tMOR={\n\t\ttreasury=500.000\n\t\tmanpower=22.500\n\t\tpowers={\n\t\t\t\t120 85 240 \n\t\t\t}\n\t}\n}\n";
+    std::fs::write(&eu4_path, eu4_src).unwrap();
+    let mut eu4 = SaveDocument::open(&eu4_path).unwrap();
+    assert_eq!(eu4.metadata().profile_label, "Europa Universalis IV");
+    let eu4_smart = analyze_generic_save(&eu4);
+    assert_eq!(eu4_smart.inferred_title, "Morocco");
+    assert!(eu4_smart
+        .highlights
+        .iter()
+        .any(|h| h.pointer == "/player_country/adm_power" && h.label == "Administrative Power"));
+    commit_and_verify(
+        &mut eu4,
+        &[PatchOp::Set {
+            pointer: "/player_country/dip_power".into(),
+            value: json!(650),
+            label: Some("Diplomatic Power".into()),
+        }],
+    );
+    let eu4_after = std::fs::read_to_string(&eu4_path).unwrap();
+    assert!(eu4_after.contains("120 650 240"));
+    assert!(eu4_after.contains("treasury=500.000"));
+
+    // 2. CK3 deep player ruler (`currently_played_characters` -> `living` -> `alive_data`)
+    let ck3_path = tmp.path().join("qin.ck3");
+    let ck3_src = "meta_data={\n\tmeta_player_name=\"Emperor Qin\"\n\tmeta_title_name=\"Empire of Qin\"\n}\ndate=892.1.20\ncurrently_played_characters={ 4242 }\nliving={\n\t4242={\n\t\tfirst_name=\"Qin\"\n\t\talive_data={\n\t\t\tgold=350.5\n\t\t\tprestige=900.0\n\t\t\tpiety=420.0\n\t\t\tstress=38\n\t\t}\n\t}\n}\n";
+    std::fs::write(&ck3_path, ck3_src).unwrap();
+    let mut ck3 = SaveDocument::open(&ck3_path).unwrap();
+    assert_eq!(ck3.metadata().profile_label, "Crusader Kings III");
+    let ck3_smart = analyze_generic_save(&ck3);
+    assert_eq!(ck3_smart.inferred_title, "Emperor Qin");
+    assert!(ck3_smart
+        .highlights
+        .iter()
+        .any(|h| h.pointer == "/player_ruler/gold" && h.label == "Gold"));
+    commit_and_verify(
+        &mut ck3,
+        &[PatchOp::Set {
+            pointer: "/player_ruler/gold".into(),
+            value: json!(1500.0),
+            label: Some("Gold".into()),
+        }],
+    );
+    let ck3_after = std::fs::read_to_string(&ck3_path).unwrap();
+    assert!(ck3_after.contains("gold=1500.0"));
+    assert!(ck3_after.contains("piety=420.0"));
+
+    // 3. SQLite 3 database save roundtrip + schema-validated parameterized UPDATE
+    let db_path = tmp.path().join("campaign.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE PlayerStats (Name TEXT, Gold INTEGER, Health REAL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO PlayerStats (Name, Gold, Health) VALUES ('Commander', 1200, 95.5)",
+            [],
+        )
+        .unwrap();
+    }
+    let mut db_doc = SaveDocument::open(&db_path).unwrap();
+    assert_eq!(db_doc.format, FormatKind::Sqlite);
+    assert_eq!(
+        db_doc.get_value("/PlayerStats/1/Gold").unwrap().unwrap(),
+        json!(1200)
+    );
+    commit_and_verify(
+        &mut db_doc,
+        &[PatchOp::Set {
+            pointer: "/PlayerStats/1/Gold".into(),
+            value: json!(9999),
+            label: Some("Gold".into()),
+        }],
+    );
+    let db_re = SaveDocument::open(&db_path).unwrap();
+    assert_eq!(
+        db_re.get_value("/PlayerStats/1/Gold").unwrap().unwrap(),
+        json!(9999)
+    );
+    assert_eq!(
+        db_re.get_value("/PlayerStats/1/Name").unwrap().unwrap(),
+        json!("Commander")
+    );
+
+    // 4. Unreal Engine GVAS (`.sav`) raw binary decode + edit + re-encode roundtrip
+    let gvas_path = tmp.path().join("Slot1.sav");
+    let gvas_buf = build_minimal_ue4_gvas("PlayerGold", 500);
+    std::fs::write(&gvas_path, &gvas_buf).unwrap();
+
+    let mut gvas_doc = SaveDocument::open(&gvas_path).unwrap();
+    assert_eq!(gvas_doc.format, FormatKind::Gvas);
+    let gvas_json = gvas_doc.root().unwrap();
+    let gold_ptr = "/root/properties/PlayerGold_0";
+    assert_eq!(gvas_json.pointer(gold_ptr), Some(&json!(500)));
+    let gvas_smart = analyze_generic_save(&gvas_doc);
+    assert!(
+        gvas_smart
+            .highlights
+            .iter()
+            .any(|h| h.pointer == gold_ptr && h.label == "Player Gold"),
+        "expected Smart Analyzer to surface Player Gold cleanly from GVAS"
+    );
+    commit_and_verify(
+        &mut gvas_doc,
+        &[PatchOp::Set {
+            pointer: gold_ptr.into(),
+            value: json!(2500),
+            label: Some("PlayerGold".into()),
+        }],
+    );
+    let gvas_re = SaveDocument::open(&gvas_path).unwrap();
+    assert_eq!(gvas_re.get_value(gold_ptr).unwrap().unwrap(), json!(2500));
+
+    // 5. Multi-table SQLite campaign DB (static content tables ignored, save_slots auto-surfaced with zero profile!)
+    let city_db_path = tmp.path().join("city_sim.db");
+    {
+        let conn = rusqlite::Connection::open(&city_db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE events (event_id INTEGER PRIMARY KEY, speaker_name TEXT, dialogue_text TEXT);
+             CREATE TABLE choices (choice_id INTEGER PRIMARY KEY, event_id INTEGER, choice_text TEXT, delta_reserves INTEGER);
+             CREATE TABLE rumors (min_heat INTEGER PRIMARY KEY, headline TEXT, body TEXT);
+             CREATE TABLE save_slots (
+                 slot_id INTEGER PRIMARY KEY,
+                 mayor_name TEXT NOT NULL,
+                 current_month INTEGER NOT NULL,
+                 popularity INTEGER NOT NULL,
+                 city_reserves INTEGER NOT NULL,
+                 personal_balance INTEGER NOT NULL,
+                 corruption_heat INTEGER NOT NULL,
+                 tax_rate INTEGER NOT NULL
+             );
+             INSERT INTO events VALUES (101, 'Treasurer', 'Winter freeze damaged roads');
+             INSERT INTO choices VALUES (1, 101, 'Approve repair', -25000);
+             INSERT INTO rumors VALUES (50, 'Audit Looms', 'Auditors are checking contracts');
+             INSERT INTO save_slots VALUES (1, 'Mayor Elena', 4, 68, 420000, 18500, 12, 2);",
+        )
+        .unwrap();
+    }
+    let mut city_doc = SaveDocument::open(&city_db_path).unwrap();
+    assert_eq!(city_doc.format, FormatKind::Sqlite);
+    let city_smart = analyze_generic_save(&city_doc);
+    assert_eq!(city_smart.inferred_title, "Mayor Elena");
+    assert!(
+        city_smart
+            .highlights
+            .iter()
+            .any(|h| h.pointer == "/save_slots/1/city_reserves"),
+        "expected Smart Analyzer to surface city_reserves with zero hardcoded profile"
+    );
+    assert!(
+        city_smart
+            .highlights
+            .iter()
+            .any(|h| h.pointer == "/save_slots/1/personal_balance"),
+        "expected Smart Analyzer to surface personal_balance with zero hardcoded profile"
+    );
+    assert!(
+        !city_smart
+            .highlights
+            .iter()
+            .any(|h| h.pointer.starts_with("/events/") || h.pointer.starts_with("/choices/")),
+        "static content tables (events/choices) must not pollute highlights"
+    );
+    commit_and_verify(
+        &mut city_doc,
+        &[PatchOp::Set {
+            pointer: "/save_slots/1/city_reserves".into(),
+            value: json!(750000),
+            label: Some("City Reserves".into()),
+        }],
+    );
+    let city_re = SaveDocument::open(&city_db_path).unwrap();
+    assert_eq!(
+        city_re
+            .get_value("/save_slots/1/city_reserves")
+            .unwrap()
+            .unwrap(),
+        json!(750000)
+    );
+}
+
+fn push_ue_str(buf: &mut Vec<u8>, s: &str) {
+    buf.extend_from_slice(&((s.len() + 1) as i32).to_le_bytes());
+    buf.extend_from_slice(s.as_bytes());
+    buf.push(0);
+}
+
+fn build_minimal_ue4_gvas(prop_name: &str, int_val: i32) -> Vec<u8> {
+    let mut b = Vec::new();
+    b.extend_from_slice(b"GVAS");
+    b.extend_from_slice(&2u32.to_le_bytes()); // Save game version 2
+    b.extend_from_slice(&522u32.to_le_bytes()); // Package version (UE 4.27)
+    b.extend_from_slice(&4u16.to_le_bytes()); // Engine major
+    b.extend_from_slice(&27u16.to_le_bytes()); // Engine minor
+    b.extend_from_slice(&2u16.to_le_bytes()); // Engine patch
+    b.extend_from_slice(&0u32.to_le_bytes()); // Build
+    push_ue_str(&mut b, "++UE4+Release-4.27");
+    b.extend_from_slice(&3u32.to_le_bytes()); // Custom version format = Optimized
+    b.extend_from_slice(&0u32.to_le_bytes()); // 0 custom versions
+    push_ue_str(&mut b, "/Script/Demo.MySaveGame");
+    push_ue_str(&mut b, prop_name);
+    push_ue_str(&mut b, "IntProperty");
+    b.extend_from_slice(&4u64.to_le_bytes()); // Size = 4
+    b.push(0); // No GUID
+    b.extend_from_slice(&int_val.to_le_bytes());
+    push_ue_str(&mut b, "None");
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b
+}

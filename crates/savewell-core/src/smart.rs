@@ -39,6 +39,15 @@ const KEYWORD_RULES: &[(&str, &str, i32)] = &[
     ("cash", "Resources", 10),
     ("treasury", "Resources", 10),
     ("credits", "Resources", 12),
+    ("balance", "Resources", 12),
+    ("reserves", "Resources", 12),
+    ("budget", "Resources", 14),
+    ("popularity", "Stats", 18),
+    ("approval", "Stats", 18),
+    ("happiness", "Stats", 18),
+    ("heat", "Stats", 22),
+    ("tax", "Settings", 26),
+    ("month", "Progress", 22),
     ("funds", "Resources", 12),
     ("wealth", "Resources", 12),
     ("silver", "Resources", 14),
@@ -50,6 +59,13 @@ const KEYWORD_RULES: &[(&str, &str, i32)] = &[
     ("alloys", "Resources", 18),
     ("unity", "Resources", 18),
     ("influence", "Resources", 18),
+    ("adm_power", "Resources", 14),
+    ("dip_power", "Resources", 14),
+    ("mil_power", "Resources", 14),
+    ("dread", "Stats", 22),
+    ("stress", "Stats", 22),
+    ("prowess", "Stats", 22),
+    ("fertility", "Stats", 24),
     ("sailors", "Resources", 18),
     ("research_points", "Resources", 16),
     ("tax_base", "Resources", 20),
@@ -131,12 +147,20 @@ const KEYWORD_RULES: &[(&str, &str, i32)] = &[
 const HIGH_SIGNAL_PARENTS: &[&str] = &[
     "player",
     "player_country",
+    "player_ruler",
     "player_empire",
     "playercharacter",
     "character",
     "hero",
     "party",
     "partydata",
+    "save_slots",
+    "saves",
+    "slot",
+    "profile",
+    "campaign",
+    "city",
+    "economy",
     "meta",
     "meta_data",
     "metadata",
@@ -167,12 +191,20 @@ const LOW_SIGNAL_PARENTS: &[&str] = &[
     "history",
     "log",
     "logs",
+    "events",
+    "choices",
+    "rumors",
+    "past_runs",
+    "definitions",
+    "catalog",
+    "templates",
     "achievements",
     "statistics",
     "provinces",
     "pops",
     "sprites",
     "textures",
+    "schemas",
 ];
 
 fn is_internal_noise_key(lower: &str) -> bool {
@@ -265,6 +297,26 @@ pub fn analyze_generic_save(doc: &SaveDocument) -> SmartSummary {
     let mut inferred_title = fallback_title;
     let mut title_picked = false;
 
+    // 1. Curated runtime TOML profile fields always take top priority with exact plain-English labels!
+    if let Some(prof) = crate::profile::dynamic::match_dynamic_profile(doc) {
+        let (prof_title, prof_fields) = crate::profile::dynamic::extract_profile_fields(doc, &prof);
+        if let Some(t) = prof_title {
+            inferred_title = t;
+            title_picked = true;
+        }
+        for field in prof_fields {
+            if seen_ptrs.insert(field.pointer.clone()) {
+                seen_labels.insert(format!(
+                    "{}::{}",
+                    field.context.as_deref().unwrap_or(""),
+                    field.label
+                ));
+                highlights.push(field);
+            }
+        }
+    }
+
+    // 2. Supplement with intelligent recursive discovery up to 24 total fields
     for (_, field) in scored {
         if highlights.len() >= 24 {
             break;
@@ -490,14 +542,36 @@ fn maybe_collect(
         None => return,
     };
 
-    let context = parents
-        .last()
-        .map(|p| humanize_key(p.trim_start_matches('_')))
-        .filter(|c| {
-            !c.is_empty() && !c.eq_ignore_ascii_case("SaveGame") && !c.eq_ignore_ascii_case("Data")
-        });
+    let context = match parents {
+        [.., parent, last] if last.chars().all(|c| c.is_ascii_digit()) => Some(format!(
+            "{} (Row {})",
+            humanize_key(parent.trim_start_matches('_')),
+            last
+        )),
+        [.., last] => {
+            let h = humanize_key(last.trim_start_matches('_'));
+            if h.is_empty() || h.eq_ignore_ascii_case("SaveGame") || h.eq_ignore_ascii_case("Data")
+            {
+                None
+            } else {
+                Some(h)
+            }
+        }
+        [] => None,
+    };
 
     let clean_key = key.trim_start_matches('_').replace("->", " ");
+    let clean_key = if parents
+        .last()
+        .is_some_and(|p| p.eq_ignore_ascii_case("properties"))
+    {
+        clean_key
+            .strip_suffix("_0")
+            .unwrap_or(&clean_key)
+            .to_string()
+    } else {
+        clean_key
+    };
     out.push((
         score,
         SmartField {

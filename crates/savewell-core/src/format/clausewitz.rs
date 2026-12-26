@@ -16,6 +16,7 @@ pub fn looks_like_clausewitz(text: &str) -> bool {
         || head.starts_with("VIC3txt")
         || head.starts_with("SAV01")
         || head.starts_with("CK3")
+        || head.contains("meta_data=")
         || (head.contains("date=") && (head.contains("player=") || head.contains("version=")))
         || (head.contains("version=") && head.contains("name=") && head.contains("date="))
 }
@@ -111,7 +112,7 @@ pub fn parse_clausewitz_summary(text: &str, max_header_lines: usize) -> Value {
         }
     }
 
-    // Fast deep lookup: extract the active player's country / empire block!
+    // Fast deep lookup: extract the active player's country / CK3 ruler / empire block!
     if let Some(player_tag) = root
         .get("player")
         .and_then(Value::as_str)
@@ -121,6 +122,10 @@ pub fn parse_clausewitz_summary(text: &str, max_header_lines: usize) -> Value {
             if !country_map.is_empty() {
                 root.insert("player_country".into(), Value::Object(country_map));
             }
+        }
+    } else if let Some((_offset, ruler_map)) = extract_ck3_player_ruler(text) {
+        if !ruler_map.is_empty() {
+            root.insert("player_ruler".into(), Value::Object(ruler_map));
         }
     } else if let Some((_offset, empire_map)) = extract_stellaris_player_empire(text) {
         if !empire_map.is_empty() {
@@ -181,7 +186,108 @@ fn find_player_country_span(text: &str, tag: &str) -> Option<(usize, usize)> {
 
 fn extract_player_country_block(text: &str, tag: &str) -> Option<(usize, Map<String, Value>)> {
     let (start, end) = find_player_country_span(text, tag)?;
-    let map = parse_direct_scalars(&text[start..end]);
+    let slice = &text[start..end];
+    let mut map = parse_direct_scalars(slice);
+    // EU4 monarch power tuple: `powers={\n\t\t\t120 85 240\n\t\t}` -> adm_power, dip_power, mil_power
+    if let Some((adm, dip, mil)) = parse_eu4_powers(slice) {
+        map.insert("adm_power".into(), Value::Number(adm.into()));
+        map.insert("dip_power".into(), Value::Number(dip.into()));
+        map.insert("mil_power".into(), Value::Number(mil.into()));
+    }
+    Some((start, map))
+}
+
+fn find_eu4_powers_span(body: &str) -> Option<(usize, usize)> {
+    let p_idx = body.find("powers={")?;
+    let val_start = p_idx + "powers={".len();
+    let val_end = body[val_start..].find('}')? + val_start;
+    Some((val_start, val_end))
+}
+
+fn parse_eu4_powers(body: &str) -> Option<(i64, i64, i64)> {
+    let (s, e) = find_eu4_powers_span(body)?;
+    let nums: Vec<i64> = body[s..e]
+        .split_whitespace()
+        .filter_map(|t| t.parse::<i64>().ok())
+        .collect();
+    if nums.len() >= 3 {
+        Some((nums[0], nums[1], nums[2]))
+    } else {
+        None
+    }
+}
+
+fn patch_eu4_power_in_block(body: &str, key: &str, new_val: &Value) -> Option<String> {
+    let idx = match key {
+        "adm_power" => 0,
+        "dip_power" => 1,
+        "mil_power" => 2,
+        _ => return None,
+    };
+    let val_i64 = new_val
+        .as_i64()
+        .or_else(|| new_val.as_f64().map(|f| f.round() as i64))?;
+    let (s, e) = find_eu4_powers_span(body)?;
+    let mut nums: Vec<i64> = body[s..e]
+        .split_whitespace()
+        .filter_map(|t| t.parse::<i64>().ok())
+        .collect();
+    if nums.len() < 3 {
+        return None;
+    }
+    nums[idx] = val_i64;
+    let orig_inner = &body[s..e];
+    let replacement = if orig_inner.contains('\n') {
+        format!("\n\t\t\t\t{} {} {} \n\t\t\t", nums[0], nums[1], nums[2])
+    } else {
+        format!(" {} {} {} ", nums[0], nums[1], nums[2])
+    };
+    let mut out = body.to_string();
+    out.replace_range(s..e, &replacement);
+    Some(out)
+}
+
+fn extract_ck3_player_char_id(text: &str) -> Option<String> {
+    let pos = text.find("currently_played_characters={")?;
+    let rest = &text[pos + "currently_played_characters={".len()..];
+    let close = rest.find('}')?;
+    rest[..close]
+        .split_whitespace()
+        .find(|t| t.chars().all(|c| c.is_ascii_digit()))
+        .map(str::to_string)
+}
+
+fn find_ck3_player_ruler_span(text: &str) -> Option<(usize, usize)> {
+    let cid = extract_ck3_player_char_id(text)?;
+    let living_pos = text.find("\nliving={")?;
+    let search_area = &text[living_pos..];
+    for needle in [
+        format!("\n\t{cid}={{"),
+        format!("\r\n\t{cid}={{"),
+        format!("\n{cid}={{"),
+    ] {
+        if let Some(rel) = search_area.find(&needle) {
+            let body_start = living_pos + rel + needle.len();
+            let body_end = find_matching_brace_end(text, body_start)?;
+            return Some((body_start, body_end));
+        }
+    }
+    None
+}
+
+fn extract_ck3_player_ruler(text: &str) -> Option<(usize, Map<String, Value>)> {
+    let (start, end) = find_ck3_player_ruler_span(text)?;
+    let slice = &text[start..end];
+    let mut map = parse_direct_scalars(slice);
+    if let Some(ad_pos) = slice.find("alive_data={") {
+        let ad_start = ad_pos + "alive_data={".len();
+        if let Some(ad_end) = find_matching_brace_end(slice, ad_start) {
+            let ad_map = parse_direct_scalars(&slice[ad_start..ad_end]);
+            for (k, v) in ad_map {
+                map.entry(k).or_insert(v);
+            }
+        }
+    }
     Some((start, map))
 }
 
@@ -296,7 +402,7 @@ pub fn patch_clausewitz_ops(original: &str, ops: &[PatchOp]) -> Result<String> {
             return Err(SavewellError::InvalidPointer("Empty pointer".into()));
         }
 
-        // Fast targeted span patch for `player_country/<field>`
+        // Fast targeted span patch for `player_country/<field>` (including EU4 monarch powers)
         if tokens[0] == "player_country" && tokens.len() == 2 {
             let player_tag = extract_header_player_tag(&current).ok_or_else(|| {
                 SavewellError::PointerNotFound("Could not find player tag in save header".into())
@@ -304,10 +410,38 @@ pub fn patch_clausewitz_ops(original: &str, ops: &[PatchOp]) -> Result<String> {
             let (start, end) = find_player_country_span(&current, &player_tag)
                 .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
             let patched_body =
-                patch_direct_scalar_in_block(&current[start..end], &tokens[1], value)
-                    .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
+                if matches!(tokens[1].as_str(), "adm_power" | "dip_power" | "mil_power") {
+                    patch_eu4_power_in_block(&current[start..end], &tokens[1], value)
+                } else {
+                    patch_direct_scalar_in_block(&current[start..end], &tokens[1], value)
+                }
+                .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
             current.replace_range(start..end, &patched_body);
             continue;
+        }
+
+        // Fast targeted span patch for CK3 `player_ruler/<field>` (direct or inside `alive_data`)
+        if tokens[0] == "player_ruler" && tokens.len() == 2 {
+            let (start, end) = find_ck3_player_ruler_span(&current)
+                .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
+            if let Some(patched_body) =
+                patch_direct_scalar_in_block(&current[start..end], &tokens[1], value)
+            {
+                current.replace_range(start..end, &patched_body);
+                continue;
+            }
+            let slice = &current[start..end];
+            if let Some(ad_pos) = slice.find("alive_data={") {
+                let abs_start = start + ad_pos + "alive_data={".len();
+                let abs_end = find_matching_brace_end(&current, abs_start)
+                    .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
+                let patched_ad =
+                    patch_direct_scalar_in_block(&current[abs_start..abs_end], &tokens[1], value)
+                        .ok_or_else(|| SavewellError::PointerNotFound(pointer.clone()))?;
+                current.replace_range(abs_start..abs_end, &patched_ad);
+                continue;
+            }
+            return Err(SavewellError::PointerNotFound(pointer.clone()));
         }
 
         // Fast targeted span patch for `player_empire/<field>` or `player_empire/resources/<field>`

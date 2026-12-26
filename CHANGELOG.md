@@ -2,6 +2,16 @@
 
 All notable changes to Savewell are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-26
+
+### Added
+- **Unreal Engine GVAS (`.sav`) Codec:** Pure-Rust `uesave` integration supporting Palworld, Deep Rock Galactic, Manor Lords, Lies of P, Sifu, and Grounded — plus automatic discovery of `Saved/SaveGames` folders.
+- **SQLite 3 (`.db`, `.sqlite`, `.sav`) Codec:** Bundled `rusqlite` support (gated behind `os` so pure core remains WASM-ready) with table/row browsing and schema-validated parameterized `UPDATE` writes for Civ VI, Hogwarts Legacy, and SQLite indie saves.
+- **CK3 Deep Player Ruler & EU4 Monarch Powers:** Extracts CK3 `currently_played_characters` → `living` → `alive_data` (`gold`, `prestige`, `piety`, `stress`, `dread`) and EU4 `powers={ adm dip mil }` (`adm_power`, `dip_power`, `mil_power`) with surgical in-place patching.
+- **Runtime Data-Driven TOML Profile Engine (`profiles/*.toml`):** Loads 5 curated built-in profiles (`europa-universalis-iv`, `crusader-kings-iii`, `stardew-valley`, `mad-games-tycoon-2`, `disco-elysium`) plus any user-added `*.toml` profile dropped into `profiles/` with plain-English labels, descriptions, and automatic running-game guards.
+- **Header-Sniffed Discovery:** Fast 64-byte magic check filters out unsupported proprietary encrypted `.dat` files (such as `Share.dat`) from auto-discovery while keeping manual Open File available.
+- **Cross-OS CI & Release Fix:** Fixed macOS clippy warning (`.next_back()`) and updated macOS x64 release runner to `macos-15-intel`.
+
 ## [0.1.2] - 2026-12-26
 
 ### Added & Improved

@@ -6,7 +6,7 @@
 [![CI](https://github.com/Ahmed-Asif1/Safewell/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Asif1/Safewell/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/Ahmed-Asif1/Safewell?color=166a55)](https://github.com/Ahmed-Asif1/Safewell/releases/latest)
 
-Editing a single-player save file shouldn't mean risking a 50-hour playthrough, staring at raw hex dumps, or fighting obfuscated memory scans. **Savewell** opens saves across **22 common game & config formats** on **Windows, macOS, and Linux / Steam Deck**, surfaces the values you actually care about in plain English, previews every change side by side, backs up your untouched original automatically, and writes back cleanly.
+Editing a single-player save file shouldn't mean risking a 50-hour playthrough, staring at raw hex dumps, or fighting obfuscated memory scans. **Savewell** opens saves across **24 common game & config formats** on **Windows, macOS, and Linux / Steam Deck**, loads community TOML game profiles dynamically at runtime, surfaces the values you actually care about in plain English, previews every change side by side, backs up your untouched original automatically, and writes back cleanly.
 
 Everything runs **100% locally on your machine** — no accounts, no cloud uploads, no telemetry, and no network calls.
 
@@ -56,7 +56,7 @@ Savewell automatically checks standard save locations across all three operating
 
 ---
 
-## Supported Save & Config Formats (22 Formats)
+## Supported Save & Config Formats (24 Formats)
 
 Savewell detects formats automatically by inspecting file headers, not just file extensions:
 
@@ -65,14 +65,19 @@ Savewell detects formats automatically by inspecting file headers, not just file
 | **JSON / GZIP / Zlib / Zstd / Base64 / UTF-16** | Indie RPGs, Godot, Unity, Ascension Sandbox, Sir Brante, Vampire Survivors | Surgical byte-exact |
 | **ZIP-JSON** | Disco Elysium (`.ntwtf.zip`), Ren'Py (`.save`) | Surgical byte-exact inside archive |
 | **Unity Easy Save 3 JSON** | Mad Games Tycoon 2, Unity ES3 games (handles bare `NaN`/`Infinity`) | Surgical byte-exact + auto-unwrapped |
+| **Unreal Engine GVAS (`.sav`)** | Palworld, Deep Rock Galactic, Manor Lords, Lies of P, Sifu, Grounded | Pure-Rust `uesave` round-trip |
+| **SQLite 3 (`.db`, `.sqlite`, `.sav`)** | Civilization VI, Hogwarts Legacy, Football Manager, indie SQLite saves | Schema-validated parameterized `UPDATE` |
 | **XML & GZIP-XML** | Stardew Valley, RimWorld (`.rws`), Unity Linux PlayerPrefs, FTL, Space Engineers | Surgical byte-exact (`roxmltree`) |
 | **RPG Maker MV / MZ** | `.rpgsave` / `.rmmzsave` (LZ-String Base64 JSON) | Surgical JSON + LZ-String repack |
-| **Paradox Clausewitz & ZIP-Clausewitz** | Crusader Kings III, Europa Universalis IV, Stellaris, Hearts of Iron IV, Victoria II & 3 | Nested surgical line patch |
-| **Minecraft / Voxel NBT & GZIP-NBT** | Minecraft (`level.dat`, `playerdata/*.dat`), voxel indies | Structured NBT round-trip |
+| **Paradox Clausewitz & ZIP-Clausewitz** | Crusader Kings III (`player_ruler`), Europa Universalis IV (`player_country` + `adm/dip/mil` powers), Stellaris (`player_empire`), Victoria II & 3, HOI4 | Deep player block + surgical line patch |
+| **Minecraft / Voxel NBT & GZIP-NBT** | Minecraft (`level.dat`, `playerdata/*.dat`), voxel indies | Native `fastnbt` round-trip |
 | **YAML** | Barotrauma, Project Zomboid, Space Haven, Unity/mod configs | Pure-Rust YAML 1.2 |
-| **Apple Property List (XML & Binary)** | macOS Unity `PlayerPrefs` (`unity.*.plist`), native macOS games | Pure-Rust Plist round-trip |
+| **Apple Property List (XML & Binary)** | macOS Unity `PlayerPrefs` (`unity.*.plist`), native macOS games | Native `plist` round-trip |
 | **Valve KeyValues / VDF** | `.vdf`, `.acf`, Steam & Source configs | Surgical line patch |
-| **TOML & INI / CFG / `.properties`** | Godot `ConfigFile`, Unreal `GameUserSettings.ini`, Bethesda INIs, Minecraft `options.txt` | Structured config editing |
+| **TOML & INI / CFG / `.properties`** | Godot `ConfigFile`, Unreal `GameUserSettings.ini`, Bethesda INIs, Minecraft `options.txt` | Comment-preserving surgical line patch |
+
+### Runtime Data-Driven Game Profiles (`profiles/*.toml`)
+Savewell ships with built-in TOML profiles for **Europa Universalis IV**, **Crusader Kings III**, **Stardew Valley**, **Mad Games Tycoon 2**, **Disco Elysium**, and **Ascension Sandbox** — and loads any additional `*.toml` profile you drop into `profiles/` or `%LocalAppData%\Savewell\profiles\` at runtime with zero code required!
 
 > **Honest scope:** Encrypted, DRM-locked, or online multiplayer saves are intentionally out of scope. Savewell is strictly for offline, single-player local files.
 
@@ -93,8 +98,8 @@ Want Antigravity, Claude Code, Codex, or Cursor to inspect, compare, or gently a
 }
 ```
 
-The MCP server exposes **13 hardened tools**, **2 MCP resources** (`savewell://guide`, `savewell://approved-folders`), and **2 workflow prompts** (`gentle-save-boost`, `find-hidden-stat`):
-- Tools: `list_approved_folders`, `discover_saves`, `inspect_save` (returns smart categorized summaries for any game), `list_children` (paginated browsing), `get_value`, `search_save`, `compare_saves`, `preview_patch`, `apply_patch`, `apply_recipe`, `create_snapshot`, `list_backups`, and `restore_backup`.
+The MCP server exposes **14 hardened tools**, **2 MCP resources** (`savewell://guide`, `savewell://approved-folders`), and **2 workflow prompts** (`gentle-save-boost`, `find-hidden-stat`):
+- Tools: `list_approved_folders`, `discover_saves`, `inspect_save` (returns smart categorized summaries for any game), `list_children` (paginated browsing), `get_value`, `search_save`, `compare_saves`, `preview_patch`, `apply_patch`, `apply_recipe`, `create_snapshot`, `list_backups`, `restore_backup`, and `save_profile` (lets AI assistants craft reusable TOML profiles for any new game on the fly).
 - Agents can only access **folders you explicitly approve** (`savewell-cli approve-folder <path>` or folders added in the app); path traversal (`..`) and symlink escapes are blocked.
 - Every write requires a deterministic **two-phase `preview_id`** from `preview_patch`.
 - Integers larger than 53 bits are returned safely as **strings** so JSON/JavaScript clients never silently round 64-bit IDs.

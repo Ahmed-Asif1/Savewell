@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 default = ["os"]
-os = ["dep:chrono", "dep:dirs", "dep:sysinfo", "dep:tempfile"]
+os = ["dep:chrono", "dep:dirs", "dep:rusqlite", "dep:sysinfo", "dep:tempfile"]
 
 [dependencies]
 blake3.workspace = true
@@ -17,6 +17,7 @@ flate2.workspace = true
 lz-str.workspace = true
 plist.workspace = true
 roxmltree.workspace = true
+rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sysinfo = { workspace = true, optional = true }
@@ -24,6 +25,7 @@ tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
+uesave.workspace = true
 yaml-rust2.workspace = true
 zip.workspace = true
 zstd.workspace = true

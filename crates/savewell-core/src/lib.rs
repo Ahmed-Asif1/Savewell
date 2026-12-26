@@ -34,6 +34,9 @@ pub use format::FormatKind;
 pub use guard::{approve_agent_folder, approved_agent_folders, verify_path_allowed};
 pub use patch::{parse_cli_value, DiffEntry, PatchOp, PatchPreview};
 pub use profile::ascension::{extract_ascension_view, AscensionView};
+#[cfg(feature = "os")]
+pub use profile::dynamic::save_dynamic_profile;
+pub use profile::dynamic::{DynamicProfile, ProfileFieldDef};
 pub use profile::ProfileId;
 pub use recipe::Recipe;
 pub use smart::{analyze_generic_save, SmartField, SmartSummary};

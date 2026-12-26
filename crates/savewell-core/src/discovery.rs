@@ -68,6 +68,9 @@ const UNIVERSAL_EXTS: &[&str] = &[
     "ck3",
     "hoi4",
     "v3",
+    "db",
+    "sqlite",
+    "sqlite3",
     "dat",
 ];
 
@@ -327,12 +330,32 @@ pub fn discover_known_saves() -> Vec<DiscoveredSave> {
                             .trim_start_matches("unity.")
                             .trim_end_matches(".plist")
                             .split('.')
-                            .last()
+                            .next_back()
                             .unwrap_or("Unity Game")
                             .replace('_', " ");
                         if let Some(item) = generic_entry_for_file(&p, &game_name) {
                             push_unique(item);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // 8b. Unreal Engine Saved/SaveGames (Windows %LocalAppData%\<Game>\Saved\SaveGames)
+    if let Some(local) = dirs::data_local_dir() {
+        if let Ok(entries) = fs::read_dir(&local) {
+            for entry in entries.flatten().take(60) {
+                let p = entry.path();
+                let sg = p.join("Saved").join("SaveGames");
+                if sg.is_dir() {
+                    let game_name = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Unreal Game")
+                        .to_string();
+                    for item in discover_with_exts(&sg, &game_name, &["sav"], 2, 8) {
+                        push_unique(item);
                     }
                 }
             }
@@ -588,7 +611,7 @@ fn walk_exts(
                 .and_then(|e| e.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
-            if exts.contains(&ext.as_str()) {
+            if exts.contains(&ext.as_str()) && looks_like_supported_save_header(&path) {
                 if let Some(item) = generic_entry_for_file(&path, game_name) {
                     out.push(item);
                 }
@@ -604,6 +627,49 @@ pub fn discover_generic_dir(
     limit: usize,
 ) -> Vec<DiscoveredSave> {
     discover_with_exts(dir, game_name, UNIVERSAL_EXTS, max_depth, limit)
+}
+
+/// Fast 64-byte magic sniff so opaque encrypted binary files (e.g. proprietary `.dat`)
+/// don't clutter auto-discovery and produce unsupported errors when clicked.
+fn looks_like_supported_save_header(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 64];
+    let Ok(n) = f.read(&mut head) else {
+        return false;
+    };
+    if n < 4 {
+        return false;
+    }
+    let slice = &head[..n];
+
+    // Known binary magic headers Savewell decodes natively
+    if (slice[0] == 0x1F && slice[1] == 0x8B) // GZIP (JSON/XML/NBT)
+        || (slice[0] == 0x28 && slice[1] == 0xB5 && slice[2] == 0x2F && slice[3] == 0xFD) // Zstd
+        || &slice[0..4] == b"PK\x03\x04" // ZIP (JSON/Clausewitz)
+        || &slice[0..4] == b"GVAS" // Unreal Engine GVAS
+        || (n >= 8 && &slice[0..8] == b"bplist00") // Apple binary plist
+        || (n >= 16 && &slice[0..16] == b"SQLite format 3\0") // SQLite 3
+        || (slice[0] == 0x78 && matches!(slice[1], 0x01 | 0x5E | 0x9C | 0xDA)) // Zlib
+        || (slice[0] == 0xFF && slice[1] == 0xFE) // UTF-16LE JSON
+        || slice.starts_with(b"SAV01") // Paradox CK3
+        || (slice[0] == 0x0A && slice[1] == 0 && slice[2] <= 32)
+    // Raw NBT compound
+    {
+        return true;
+    }
+
+    // Otherwise require plausible UTF-8 / Latin-1 text (no NUL bytes, mostly printable)
+    if slice.contains(&0) {
+        return false;
+    }
+    let printable = slice
+        .iter()
+        .filter(|&&b| matches!(b, 0x09 | 0x0A | 0x0D | 0x20..=0x7E) || b >= 0xC0)
+        .count();
+    printable * 10 >= n * 8
 }
 
 fn generic_entry_for_file(path: &Path, game_name: &str) -> Option<DiscoveredSave> {

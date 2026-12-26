@@ -1,0 +1,35 @@
+id = "mad-games-tycoon-2"
+name = "Mad Games Tycoon 2"
+process_names = ["Mad Games Tycoon 2"]
+detect_pointers = ["/globals_long/value/0", "/globals_string/value/0", "/globals_int/value/3"]
+title_pointer = "/globals_string/value/0"
+
+[[fields]]
+pointer = "/globals_string/value/0"
+label = "Studio Name"
+category = "Identity"
+description = "Your game studio's name"
+
+[[fields]]
+pointer = "/globals_long/value/0"
+label = "Studio Cash"
+category = "Resources"
+description = "Available company funds"
+
+[[fields]]
+pointer = "/globals_int/value/3"
+label = "Current Year"
+category = "Progress"
+description = "In-game calendar year"
+
+[[fields]]
+pointer = "/globals_int/value/4"
+label = "Current Month"
+category = "Progress"
+description = "In-game month (1 to 12)"
+
+[[fields]]
+pointer = "/globals_int/value/5"
+label = "Current Week"
+category = "Progress"
+description = "In-game week (1 to 4)"

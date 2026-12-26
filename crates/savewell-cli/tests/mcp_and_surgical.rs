@@ -67,7 +67,7 @@ fn mcp_enforces_folder_allowlist_preview_token_and_byte_exact_surgical_edits() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 14);
     assert_eq!(lines[2]["result"]["isError"], true); // outside folder blocked!
     assert_eq!(lines[4]["result"]["isError"], true); // bad preview_id rejected!
 
