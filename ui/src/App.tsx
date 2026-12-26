@@ -12,7 +12,10 @@ import {
   addGameFolder,
   commitPatches,
   createManualSnapshot,
+  createSnapshotForPath,
+  deleteSaveFile,
   discoverSaves,
+  duplicateSaveFile,
   exportSaveJson,
   importRecipeFile,
   listenForFileDrops,
@@ -22,7 +25,9 @@ import {
   pickRecipeFile,
   pickSaveFile,
   previewPatches,
+  removeFromSavewell,
   restoreSaveBackup,
+  revealInExplorer,
   setWindowTheme,
 } from "./lib/tauri";
 import type { DiscoveredSave, OpenSaveResponse, PatchOp, PatchPreview } from "./types/save";
@@ -48,6 +53,8 @@ export function App() {
   const [inLibrary, setInLibrary] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DiscoveredSave | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [hiddenGames, setHiddenGames] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem("savewell.hidden.games");
@@ -114,6 +121,80 @@ export function App() {
       window.localStorage.removeItem("savewell.hidden.saves");
     } catch {}
     showToast("Restored all hidden games and saves to Savewell.");
+  };
+
+  const handleRemoveGame = async (gameName: string, samplePath: string) => {
+    try {
+      const updated = await removeFromSavewell(samplePath, gameName);
+      setSaves(updated);
+      hideGameFromList(gameName);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleRemoveSave = async (path: string, label: string) => {
+    try {
+      const updated = await removeFromSavewell(path, null);
+      setSaves(updated);
+      hideSaveFromList(path, label);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleConfirmDeleteSave = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const target = deleteTarget;
+      const res = await deleteSaveFile(target.path);
+      setSaves(res.saves);
+      if (session?.metadata.path === target.path) {
+        setSession(null);
+        setInLibrary(true);
+      }
+      setDeleteTarget(null);
+      showToast(`Deleted ${target.file_name} (backup saved: ${res.backup_id}).`);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDuplicateSave = async (path: string) => {
+    setError(null);
+    try {
+      const res = await duplicateSaveFile(path);
+      setSaves(res.saves);
+      await loadPath(res.new_path);
+      showToast("Created duplicate save slot and opened it.");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleQuickSnapshot = async (path: string, label: string) => {
+    setError(null);
+    try {
+      await createSnapshotForPath(path, `Quick snapshot of ${label}`);
+      if (session?.metadata.path === path) {
+        await loadPath(path);
+      }
+      showToast(`Saved verified safety snapshot for ${label}.`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const handleRevealPath = async (path: string) => {
+    try {
+      await revealInExplorer(path);
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
   useEffect(() => {
@@ -390,8 +471,14 @@ export function App() {
         loading={loadingList}
         theme={theme}
         onSelect={loadPath}
+        onDuplicateSave={handleDuplicateSave}
+        onSnapshotSave={handleQuickSnapshot}
+        onRevealPath={handleRevealPath}
         onHideGame={hideGameFromList}
+        onRemoveGame={handleRemoveGame}
         onHideSave={hideSaveFromList}
+        onRemoveSave={handleRemoveSave}
+        onRequestDeleteSave={setDeleteTarget}
         onRestoreHidden={restoreHiddenItems}
         onGoLibrary={() => setInLibrary(true)}
         onOpenPalette={() => setPaletteOpen(true)}
@@ -546,7 +633,9 @@ export function App() {
               hiddenCount={hiddenCount}
               loading={loadingList}
               onOpenSave={loadPath}
+              onRevealPath={handleRevealPath}
               onHideGame={hideGameFromList}
+              onRemoveGame={handleRemoveGame}
               onRestoreHidden={restoreHiddenItems}
               onOpenFile={handleOpenAny}
               onAddFolder={handleAddFolder}
@@ -631,6 +720,62 @@ export function App() {
       )}
 
       {agentOpen && <AgentModal onClose={() => setAgentOpen(false)} />}
+
+      {deleteTarget && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete save file from disk"
+        >
+          <div className="sheet" style={{ width: "min(460px, 100%)" }}>
+            <div className="panel-head">
+              <div>
+                <h2 className="panel-title">Delete save file from disk?</h2>
+                <p className="panel-desc">
+                  This removes the actual file from your computer. Savewell automatically keeps a safety backup in your backups folder first.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => !deleting && setDeleteTarget(null)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="sheet-body">
+              <div className="notice notice-danger">
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <strong>{deleteTarget.character ?? deleteTarget.file_name}</strong>
+                  <span className="mono" style={{ fontSize: 11.5, wordBreak: "break-all" }}>
+                    {deleteTarget.path}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="sheet-foot">
+              <button
+                type="button"
+                className="btn"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-outline"
+                disabled={deleting}
+                onClick={handleConfirmDeleteSave}
+              >
+                {deleting ? "Deleting…" : "Delete from disk"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {paletteOpen && (
         <CommandPalette

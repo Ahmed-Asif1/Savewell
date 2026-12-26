@@ -1,9 +1,10 @@
 use savewell_core::{
     add_custom_folder, analyze_generic_save, backup_dir_for, backup_root_dir, compare_values,
     create_backup, discover_known_saves, extract_ascension_view, list_backups, record_recent_file,
-    restore_backup, save_dynamic_profile, AscensionView, BackupEntry, CommitOptions, CommitResult,
-    CompareChange, DiscoveredSave, DynamicProfile, PatchOp, PatchPreview, ProfileId, Recipe,
-    SaveDocument, SaveMetadata, SearchHit, SmartSummary, TreeNodeSummary,
+    remove_custom_folder_matching, remove_recent_file, restore_backup, save_dynamic_profile,
+    AscensionView, BackupEntry, CommitOptions, CommitResult, CompareChange, DiscoveredSave,
+    DynamicProfile, PatchOp, PatchPreview, ProfileId, Recipe, SaveDocument, SaveMetadata,
+    SearchHit, SmartSummary, TreeNodeSummary,
 };
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
@@ -492,6 +493,145 @@ fn auto_connect_ai_editors(compact: bool) -> Result<Vec<EditorConnectEntry>, Str
     Ok(entries)
 }
 
+#[derive(Debug, Serialize)]
+pub struct DeleteSaveResponse {
+    pub backup_id: String,
+    pub deleted_path: String,
+    pub saves: Vec<DiscoveredSave>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DuplicateSaveResponse {
+    pub new_path: String,
+    pub saves: Vec<DiscoveredSave>,
+}
+
+#[tauri::command]
+fn remove_from_savewell(
+    path: Option<String>,
+    game_name: Option<String>,
+) -> Result<Vec<DiscoveredSave>, String> {
+    if let Some(ref p) = path {
+        remove_recent_file(&PathBuf::from(p));
+    }
+    let path_ref = path.as_ref().map(PathBuf::from);
+    remove_custom_folder_matching(path_ref.as_deref(), game_name.as_deref());
+    Ok(discover_known_saves())
+}
+
+#[tauri::command]
+fn delete_save_file(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<DeleteSaveResponse, String> {
+    let pb = PathBuf::from(&path);
+    if !pb.is_file() {
+        return Err("Target save file does not exist or is not a regular file.".into());
+    }
+    // Always create a verified external backup BEFORE deleting from disk!
+    let backup = create_backup(
+        &pb,
+        "Auto-backup before deleting save",
+        Some("Deleted from disk via Savewell"),
+    )
+    .map_err(|e| format!("Refused to delete because safety backup failed: {e}"))?;
+
+    std::fs::remove_file(&pb).map_err(|e| format!("Could not delete save file: {e}"))?;
+    remove_recent_file(&pb);
+
+    if let Ok(mut guard) = state.session.lock() {
+        if guard.as_ref().is_some_and(|doc| doc.path == pb) {
+            *guard = None;
+        }
+    }
+
+    Ok(DeleteSaveResponse {
+        backup_id: backup.id,
+        deleted_path: pb.display().to_string(),
+        saves: discover_known_saves(),
+    })
+}
+
+#[tauri::command]
+fn duplicate_save_file(path: String) -> Result<DuplicateSaveResponse, String> {
+    let pb = PathBuf::from(&path);
+    if !pb.is_file() {
+        return Err("Source save file does not exist.".into());
+    }
+    let parent = pb
+        .parent()
+        .ok_or("Could not resolve save parent directory")?;
+    let stem = pb.file_stem().and_then(|s| s.to_str()).unwrap_or("save");
+    let ext = pb.extension().and_then(|e| e.to_str());
+
+    let mut candidate = match ext {
+        Some(e) => parent.join(format!("{stem}_copy.{e}")),
+        None => parent.join(format!("{stem}_copy")),
+    };
+    let mut n = 2usize;
+    while candidate.exists() {
+        candidate = match ext {
+            Some(e) => parent.join(format!("{stem}_copy_{n}.{e}")),
+            None => parent.join(format!("{stem}_copy_{n}")),
+        };
+        n += 1;
+    }
+
+    std::fs::copy(&pb, &candidate).map_err(|e| format!("Could not duplicate save file: {e}"))?;
+    record_recent_file(&candidate);
+
+    Ok(DuplicateSaveResponse {
+        new_path: candidate.display().to_string(),
+        saves: discover_known_saves(),
+    })
+}
+
+#[tauri::command]
+fn create_snapshot_for_path(path: String, note: Option<String>) -> Result<BackupEntry, String> {
+    let pb = PathBuf::from(&path);
+    if !pb.is_file() {
+        return Err("Save file does not exist.".into());
+    }
+    let label = note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Quick safety snapshot");
+    create_backup(&pb, label, note.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let pb = PathBuf::from(&path);
+    if !pb.exists() {
+        return Err("File no longer exists on disk.".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .arg(format!("/select,{}", pb.display()))
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("-R")
+            .arg(&pb)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = pb.parent().unwrap_or(&pb);
+        Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -518,6 +658,11 @@ pub fn run() {
             check_mcp_health,
             save_game_profile,
             auto_connect_ai_editors,
+            remove_from_savewell,
+            delete_save_file,
+            duplicate_save_file,
+            create_snapshot_for_path,
+            reveal_in_explorer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Savewell");

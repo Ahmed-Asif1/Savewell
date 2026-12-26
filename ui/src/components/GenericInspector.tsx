@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BookmarkPlus,
+  Check,
   ChevronRight,
+  Copy,
   FileJson,
   Folder,
   GitCompare,
+  Globe,
   Layers,
   Pin,
+  Plus,
   RotateCcw,
   Search,
+  Trash2,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { compareTwoSaves, listChildren, pickSaveFile, saveGameProfile, searchSave } from "../lib/tauri";
 import { ToggleSwitch } from "./ToggleSwitch";
 import type {
@@ -133,6 +139,14 @@ export function GenericInspector({
   const [profileName, setProfileName] = useState(gameKey);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
+  const [fieldMenu, setFieldMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(
+    null
+  );
+  const [addingField, setAddingField] = useState(false);
+  const [newKey, setNewKey] = useState("");
+  const [newKind, setNewKind] = useState<"number" | "text" | "toggle">("number");
+  const [newVal, setNewVal] = useState("0");
+  const [copiedSnippet, setCopiedSnippet] = useState<"export" | "import" | null>(null);
 
   useEffect(() => {
     setPins(loadPins(gameKey));
@@ -394,6 +408,115 @@ export function GenericInspector({
     }
   };
 
+  const handleStageNewField = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKey = newKey.trim();
+    if (!cleanKey) return;
+    const escaped = cleanKey.replace(/~/g, "~0").replace(/\//g, "~1");
+    const targetPtr = `${pointer}/${escaped}`;
+    let parsed: unknown = newVal;
+    if (newKind === "number") {
+      const n = Number(newVal);
+      if (Number.isNaN(n)) return;
+      parsed = n;
+    } else if (newKind === "toggle") {
+      parsed = newVal === "true";
+    }
+    onStage({ op: "set", pointer: targetPtr, value: parsed, label: cleanKey });
+    setNewKey("");
+    setNewVal(newKind === "number" ? "0" : newKind === "toggle" ? "true" : "");
+    setAddingField(false);
+  };
+
+  const openFieldContextMenu = (
+    e: React.MouseEvent,
+    fieldPtr: string,
+    label: string,
+    kind: string,
+    rawVal: string | null,
+    canDelete: boolean
+  ) => {
+    e.preventDefault();
+    const pinned = isPinned(fieldPtr);
+    const items: ContextMenuItem[] = [
+      {
+        id: "copy-val",
+        label: "Copy value",
+        icon: <Copy size={14} />,
+        disabled: rawVal === null,
+        onSelect: () => {
+          if (rawVal !== null) navigator.clipboard.writeText(rawVal);
+        },
+      },
+      {
+        id: "copy-ptr",
+        label: "Copy field path",
+        icon: <Copy size={14} />,
+        onSelect: () => navigator.clipboard.writeText(fieldPtr),
+      },
+      {
+        id: "pin",
+        label: pinned ? "Unpin from Overview" : "Pin to Overview",
+        icon: <Pin size={14} />,
+        onSelect: () =>
+          togglePin({
+            pointer: fieldPtr,
+            label,
+            value_kind: kind,
+            raw_value: rawVal ?? "",
+          }),
+      },
+    ];
+    if (canDelete) {
+      items.push({
+        id: "delete-field",
+        label: "Delete field",
+        icon: <Trash2 size={14} />,
+        danger: true,
+        dividerBefore: true,
+        onSelect: () => onStage({ op: "remove", pointer: fieldPtr, label }),
+      });
+    }
+    setFieldMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  const batchAdjustGroup = (fields: SmartField[], mult: number, floor: number) => {
+    for (const f of fields) {
+      if (!f.editable || f.value_kind !== "number") continue;
+      const staged = pending.get(f.pointer);
+      const current = staged && staged.op === "set" ? String(staged.value ?? "") : f.raw_value;
+      const next = bumpNumber(current, mult, floor);
+      if (next !== null) {
+        stagePrimitive(f.pointer, f.label, "number", String(next), f.raw_value);
+      }
+    }
+  };
+
+  const copyWebSnippet = async (which: "export" | "import") => {
+    const code =
+      which === "export"
+        ? `(()=>{const d={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);d[k]=localStorage.getItem(k)}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.download=(location.hostname||'web-game')+'-save.json';a.click()})()`
+        : `(()=>{const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{const d=JSON.parse(await i.files[0].text());for(const[k,v]of Object.entries(d))localStorage.setItem(k,String(v));location.reload()};i.click()})()`;
+    await navigator.clipboard.writeText(code);
+    setCopiedSnippet(which);
+    window.setTimeout(() => setCopiedSnippet(null), 2000);
+  };
+
+  const stagedNewInSection = useMemo(() => {
+    if (hits) return [];
+    const existing = new Set(nodes.map((n) => n.pointer));
+    const prefix = pointer ? `${pointer}/` : "/";
+    const list: Array<{ pointer: string; label: string; value: unknown }> = [];
+    for (const [ptr, op] of pending.entries()) {
+      if (op.op !== "set" || existing.has(ptr)) continue;
+      if (!ptr.startsWith(prefix)) continue;
+      const rest = ptr.slice(prefix.length);
+      if (!rest || rest.includes("/")) continue;
+      list.push({ pointer: ptr, label: op.label ?? rest, value: op.value });
+    }
+    return list;
+  }, [pending, nodes, pointer, hits]);
+
   const segments = pointer ? pointer.slice(1).split("/") : [];
 
   const rows = useMemo(() => {
@@ -478,17 +601,40 @@ export function GenericInspector({
             </div>
           )}
 
-          {groupedOverview.map((group) => (
+          {groupedOverview.map((group) => {
+            const numericCount = group.fields.filter(
+              (f) => f.editable && f.value_kind === "number"
+            ).length;
+            return (
             <section className="panel" key={group.name}>
               <div className="panel-head">
                 <div>
                   <h2 className="panel-title">{group.name}</h2>
                   {group.desc && <p className="panel-desc">{group.desc}</p>}
                 </div>
+                {numericCount >= 2 && (group.name === "Resources" || group.name === "Stats") && (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => batchAdjustGroup(group.fields, 1.1, 1)}
+                    >
+                      +10% all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => batchAdjustGroup(group.fields, 2.0, 10)}
+                    >
+                      ×2 all
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="row-list">
                 {group.fields.map((field) => {
                   const staged = pending.get(field.pointer);
+                  const isRemoved = staged?.op === "remove";
                   const val =
                     staged && staged.op === "set" ? String(staged.value ?? "") : field.raw_value;
                   const pinned = isPinned(field.pointer);
@@ -496,6 +642,17 @@ export function GenericInspector({
                     <div
                       className={`field-row ${staged ? "is-modified-row" : ""}`}
                       key={field.pointer}
+                      onContextMenu={(e) =>
+                        openFieldContextMenu(
+                          e,
+                          field.pointer,
+                          field.label,
+                          field.value_kind,
+                          val,
+                          field.editable
+                        )
+                      }
+                      title="Right-click for copy, pin, or delete field"
                     >
                       <div>
                         <div className="field-label">{field.label}</div>
@@ -504,6 +661,20 @@ export function GenericInspector({
                         </div>
                       </div>
                       <div className="field-controls">
+                        {isRemoved ? (
+                          <>
+                            <span className="diff-pill is-danger">Deleted</span>
+                            <button
+                              type="button"
+                              className="undo-chip"
+                              aria-label={`Undo delete ${field.label}`}
+                              onClick={() => onUnstage(field.pointer)}
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          </>
+                        ) : (
+                          <>
                         {field.editable && field.value_kind === "number" && (
                           <div className="row-hover-tools">
                             {[
@@ -607,13 +778,16 @@ export function GenericInspector({
                         >
                           <Pin size={13} />
                         </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
             </section>
-          ))}
+            );
+          })}
 
           {/* Direct Jump to Save Sections & Field Finder */}
           <section className="panel">
@@ -799,23 +973,112 @@ export function GenericInspector({
                   </button>
                 ))}
               </div>
-              <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
-                {hits ? `${rows.length} search matches` : `${rows.length} items`}
-              </span>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {!hits && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setAddingField((prev) => !prev)}
+                  >
+                    <Plus size={13} />
+                    <span>Add field</span>
+                  </button>
+                )}
+                <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
+                  {hits ? `${rows.length} search matches` : `${rows.length} items`}
+                </span>
+              </div>
             </div>
+
+            {addingField && !hits && (
+              <form className="add-field-bar" onSubmit={handleStageNewField}>
+                <input
+                  type="text"
+                  className="input"
+                  style={{ height: 32, flex: 1, minWidth: 140 }}
+                  placeholder="New field key (e.g. BonusGold)"
+                  value={newKey}
+                  onChange={(e) => setNewKey(e.target.value)}
+                  required
+                />
+                <select
+                  className="input"
+                  style={{ height: 32, width: 112 }}
+                  value={newKind}
+                  onChange={(e) => {
+                    const next = e.target.value as "number" | "text" | "toggle";
+                    setNewKind(next);
+                    setNewVal(next === "number" ? "0" : next === "toggle" ? "true" : "");
+                  }}
+                >
+                  <option value="number">Number</option>
+                  <option value="text">Text</option>
+                  <option value="toggle">Toggle</option>
+                </select>
+                {newKind === "toggle" ? (
+                  <select
+                    className="input"
+                    style={{ height: 32, width: 96 }}
+                    value={newVal}
+                    onChange={(e) => setNewVal(e.target.value)}
+                  >
+                    <option value="true">On</option>
+                    <option value="false">Off</option>
+                  </select>
+                ) : (
+                  <input
+                    type={newKind === "number" ? "number" : "text"}
+                    step="any"
+                    className="input"
+                    style={{ height: 32, width: 140 }}
+                    placeholder="Value"
+                    value={newVal}
+                    onChange={(e) => setNewVal(e.target.value)}
+                  />
+                )}
+                <button type="submit" className="btn btn-sm">
+                  Stage add
+                </button>
+              </form>
+            )}
 
             {loading ? (
               <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
                 Loading fields…
               </div>
-            ) : rows.length === 0 ? (
+            ) : rows.length === 0 && stagedNewInSection.length === 0 ? (
               <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
                 {hits ? "Nothing matched that search." : "No matching fields in this section."}
               </div>
             ) : (
               <div className="row-list explorer-rows">
+                {stagedNewInSection.map((item) => (
+                  <div className="field-row is-modified-row" key={item.pointer}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="field-label">{item.label}</div>
+                      <div className="field-sub mono" style={{ fontSize: 11.5 }}>
+                        {item.pointer}
+                      </div>
+                    </div>
+                    <div className="field-controls">
+                      <span className="diff-pill">New</span>
+                      <span className="mono" style={{ fontSize: 12.5 }}>
+                        {String(item.value ?? "")}
+                      </span>
+                      <button
+                        type="button"
+                        className="undo-chip"
+                        aria-label={`Remove new field ${item.label}`}
+                        onClick={() => onUnstage(item.pointer)}
+                      >
+                        <RotateCcw size={11} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
                 {rows.map((r) => {
                   const staged = pending.get(r.pointer);
+                  const isRemoved = staged?.op === "remove";
                   const val =
                     staged && staged.op === "set" ? String(staged.value ?? "") : (r.rawValue ?? "");
                   const pinned = isPinned(r.pointer);
@@ -823,6 +1086,17 @@ export function GenericInspector({
                     <div
                       className={`field-row ${staged ? "is-modified-row" : ""}`}
                       key={r.pointer}
+                      onContextMenu={(e) =>
+                        openFieldContextMenu(
+                          e,
+                          r.pointer,
+                          r.label,
+                          r.kind,
+                          val,
+                          r.editable && !r.isLargeInt
+                        )
+                      }
+                      title="Right-click for copy, pin, or delete field"
                     >
                       <div style={{ minWidth: 0 }}>
                         <div className="field-label">{r.label}</div>
@@ -832,7 +1106,19 @@ export function GenericInspector({
                       </div>
 
                       <div className="field-controls">
-                        {r.kind === "group" || r.kind === "list" ? (
+                        {isRemoved ? (
+                          <>
+                            <span className="diff-pill is-danger">Deleted</span>
+                            <button
+                              type="button"
+                              className="undo-chip"
+                              aria-label={`Undo delete ${r.label}`}
+                              onClick={() => onUnstage(r.pointer)}
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          </>
+                        ) : r.kind === "group" || r.kind === "list" ? (
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -1149,6 +1435,46 @@ export function GenericInspector({
             </table>
           )}
         </section>
+      )}
+
+      {tab === "finder" && (
+        <section className="panel animate-panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">Browser & itch.io HTML5 games</h2>
+              <p className="panel-desc">
+                For HTML5 games stored in browser localStorage, copy the export snippet into your browser console (F12), edit the downloaded JSON in Savewell, then re-import it.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => copyWebSnippet("export")}
+              >
+                {copiedSnippet === "export" ? <Check size={13} /> : <Globe size={13} />}
+                <span>{copiedSnippet === "export" ? "Copied export" : "Copy export snippet"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => copyWebSnippet("import")}
+              >
+                {copiedSnippet === "import" ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedSnippet === "import" ? "Copied import" : "Copy import snippet"}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {fieldMenu && (
+        <ContextMenu
+          x={fieldMenu.x}
+          y={fieldMenu.y}
+          items={fieldMenu.items}
+          onClose={() => setFieldMenu(null)}
+        />
       )}
     </div>
   );

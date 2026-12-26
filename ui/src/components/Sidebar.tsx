@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
+  CopyPlus,
   Eye,
   EyeOff,
   FolderOpen,
   FolderPlus,
+  FolderSearch,
   LayoutGrid,
   Moon,
   RefreshCw,
   Search,
+  ShieldPlus,
   Sun,
   Terminal,
-  X,
+  Trash2,
+  Unlink,
 } from "lucide-react";
+import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import type { DiscoveredSave } from "../types/save";
 
 interface SidebarProps {
@@ -23,8 +28,14 @@ interface SidebarProps {
   loading: boolean;
   theme: "light" | "dark";
   onSelect: (path: string) => void;
+  onDuplicateSave: (path: string) => void;
+  onSnapshotSave: (path: string, label: string) => void;
+  onRevealPath: (path: string) => void;
   onHideGame: (gameName: string) => void;
+  onRemoveGame: (gameName: string, samplePath: string) => void;
   onHideSave: (path: string, label: string) => void;
+  onRemoveSave: (path: string, label: string) => void;
+  onRequestDeleteSave: (save: DiscoveredSave) => void;
   onRestoreHidden: () => void;
   onGoLibrary: () => void;
   onOpenPalette: () => void;
@@ -79,8 +90,14 @@ export function Sidebar({
   loading,
   theme,
   onSelect,
+  onDuplicateSave,
+  onSnapshotSave,
+  onRevealPath,
   onHideGame,
+  onRemoveGame,
   onHideSave,
+  onRemoveSave,
+  onRequestDeleteSave,
   onRestoreHidden,
   onGoLibrary,
   onOpenPalette,
@@ -91,6 +108,9 @@ export function Sidebar({
   onOpenAgentSheet,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(
+    null
+  );
   const initializedGroups = useRef(false);
 
   const grouped = useMemo(() => {
@@ -103,7 +123,6 @@ export function Sidebar({
     return Array.from(map.entries());
   }, [saves]);
 
-  // Keep the first 2 games expanded by default, gently collapse the rest when 4+ games exist
   useEffect(() => {
     if (!initializedGroups.current && grouped.length > 3) {
       initializedGroups.current = true;
@@ -117,6 +136,98 @@ export function Sidebar({
       if (next.has(name)) next.delete(name);
       else next.add(name);
       return next;
+    });
+  };
+
+  const openSaveMenu = (e: React.MouseEvent, s: DiscoveredSave) => {
+    e.preventDefault();
+    const displayLabel = s.character ?? s.file_name;
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          id: "open",
+          label: "Open save",
+          icon: <FolderOpen size={14} />,
+          onSelect: () => onSelect(s.path),
+        },
+        {
+          id: "duplicate",
+          label: "Duplicate save slot",
+          icon: <CopyPlus size={14} />,
+          onSelect: () => onDuplicateSave(s.path),
+        },
+        {
+          id: "snapshot",
+          label: "Create safety snapshot",
+          icon: <ShieldPlus size={14} />,
+          onSelect: () => onSnapshotSave(s.path, displayLabel),
+        },
+        {
+          id: "reveal",
+          label: "Reveal in Explorer",
+          icon: <FolderSearch size={14} />,
+          onSelect: () => onRevealPath(s.path),
+        },
+        {
+          id: "hide",
+          label: "Hide from list",
+          icon: <EyeOff size={14} />,
+          dividerBefore: true,
+          onSelect: () => onHideSave(s.path, displayLabel),
+        },
+        {
+          id: "remove",
+          label: "Remove from Savewell",
+          icon: <Unlink size={14} />,
+          onSelect: () => onRemoveSave(s.path, displayLabel),
+        },
+        {
+          id: "delete",
+          label: "Delete file from disk…",
+          icon: <Trash2 size={14} />,
+          danger: true,
+          dividerBefore: true,
+          onSelect: () => onRequestDeleteSave(s),
+        },
+      ],
+    });
+  };
+
+  const openGameMenu = (e: React.MouseEvent, gameName: string, list: DiscoveredSave[]) => {
+    e.preventDefault();
+    const first = list[0];
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          id: "open-latest",
+          label: "Open latest save",
+          icon: <FolderOpen size={14} />,
+          onSelect: () => first && onSelect(first.path),
+        },
+        {
+          id: "reveal-game",
+          label: "Reveal folder in Explorer",
+          icon: <FolderSearch size={14} />,
+          onSelect: () => first && onRevealPath(first.path),
+        },
+        {
+          id: "hide-game",
+          label: "Hide game from list",
+          icon: <EyeOff size={14} />,
+          dividerBefore: true,
+          onSelect: () => onHideGame(gameName),
+        },
+        {
+          id: "remove-game",
+          label: "Remove game from Savewell",
+          icon: <Unlink size={14} />,
+          onSelect: () => first && onRemoveGame(gameName, first.path),
+        },
+      ],
     });
   };
 
@@ -210,32 +321,23 @@ export function Sidebar({
             const isOpen = !collapsed.has(gameName);
             return (
               <div key={gameName}>
-                <div className="game-group-row">
-                  <button
-                    type="button"
-                    className="game-group-btn"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleGroup(gameName)}
-                  >
-                    <span className="game-group-left">
-                      <ChevronRight
-                        size={13}
-                        className={`game-chevron ${isOpen ? "is-open" : ""}`}
-                      />
-                      <span className="game-group-name">{gameName}</span>
-                    </span>
-                    <span className="game-count">{list.length}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="list-hide-btn"
-                    title={`Remove ${gameName} from list (keeps local files)`}
-                    aria-label={`Remove ${gameName} from Savewell list`}
-                    onClick={() => onHideGame(gameName)}
-                  >
-                    <EyeOff size={12} />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="game-group-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(gameName)}
+                  onContextMenu={(e) => openGameMenu(e, gameName, list)}
+                  title="Right-click for game options"
+                >
+                  <span className="game-group-left">
+                    <ChevronRight
+                      size={13}
+                      className={`game-chevron ${isOpen ? "is-open" : ""}`}
+                    />
+                    <span className="game-group-name">{gameName}</span>
+                  </span>
+                  <span className="game-count">{list.length}</span>
+                </button>
 
                 {isOpen &&
                   list.map((s) => {
@@ -243,35 +345,27 @@ export function Sidebar({
                     const isLatest = s.slot_label === "Latest";
                     const displayLabel = s.character ?? s.file_name;
                     return (
-                      <div key={s.path} className="save-item-wrap">
-                        <button
-                          type="button"
-                          className={`save-item ${isActive ? "is-active" : ""}`}
-                          onClick={() => onSelect(s.path)}
-                        >
-                          <div className="save-item-top">
-                            <span className="save-item-name">{displayLabel}</span>
-                            <span className={`slot-badge ${isLatest ? "is-latest" : ""}`}>
-                              {s.slot_label}
-                            </span>
-                          </div>
-                          <div className="save-item-sub">
-                            <span>{s.realm ?? s.world_name ?? formatSize(s.size_bytes)}</span>
-                            <span className="tabular">
-                              {formatWhen(s.saved_at) || formatSize(s.size_bytes)}
-                            </span>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          className="save-item-hide-btn"
-                          title={`Hide ${displayLabel} from list (keeps local file)`}
-                          aria-label={`Hide ${displayLabel} from Savewell list`}
-                          onClick={() => onHideSave(s.path, displayLabel)}
-                        >
-                          <X size={11} />
-                        </button>
-                      </div>
+                      <button
+                        key={s.path}
+                        type="button"
+                        className={`save-item ${isActive ? "is-active" : ""}`}
+                        onClick={() => onSelect(s.path)}
+                        onContextMenu={(e) => openSaveMenu(e, s)}
+                        title="Right-click for file actions"
+                      >
+                        <div className="save-item-top">
+                          <span className="save-item-name">{displayLabel}</span>
+                          <span className={`slot-badge ${isLatest ? "is-latest" : ""}`}>
+                            {s.slot_label}
+                          </span>
+                        </div>
+                        <div className="save-item-sub">
+                          <span>{s.realm ?? s.world_name ?? formatSize(s.size_bytes)}</span>
+                          <span className="tabular">
+                            {formatWhen(s.saved_at) || formatSize(s.size_bytes)}
+                          </span>
+                        </div>
+                      </button>
                     );
                   })}
               </div>
@@ -284,12 +378,10 @@ export function Sidebar({
             type="button"
             className="hidden-restore-btn"
             onClick={onRestoreHidden}
-            title="Restore games and saves removed from Savewell's list"
+            title="Restore games and saves hidden from Savewell"
           >
             <Eye size={13} />
-            <span>
-              {hiddenCount} hidden · Restore
-            </span>
+            <span>{hiddenCount} hidden · Restore</span>
           </button>
         )}
       </div>
@@ -304,6 +396,10 @@ export function Sidebar({
           <span>Use with an AI assistant</span>
         </button>
       </div>
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      )}
     </aside>
   );
 }

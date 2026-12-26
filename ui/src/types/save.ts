@@ -280,3 +280,14 @@ export interface EditorConnectEntry {
   status: string;
   dry_run: boolean;
 }
+
+export interface DeleteSaveResponse {
+  backup_id: string;
+  deleted_path: string;
+  saves: DiscoveredSave[];
+}
+
+export interface DuplicateSaveResponse {
+  new_path: string;
+  saves: DiscoveredSave[];
+}

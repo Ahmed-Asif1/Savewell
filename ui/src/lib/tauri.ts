@@ -3,9 +3,12 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AgentConnectionInfo,
+  BackupEntry,
   CommitResponse,
   CompareChange,
+  DeleteSaveResponse,
   DiscoveredSave,
+  DuplicateSaveResponse,
   DynamicProfileInput,
   EditorConnectEntry,
   ImportedRecipe,
@@ -208,4 +211,33 @@ export async function saveGameProfile(profile: DynamicProfileInput): Promise<Sav
 
 export async function autoConnectAiEditors(compact = false): Promise<EditorConnectEntry[]> {
   return invoke<EditorConnectEntry[]>("auto_connect_ai_editors", { compact });
+}
+
+export async function removeFromSavewell(
+  path?: string | null,
+  gameName?: string | null
+): Promise<DiscoveredSave[]> {
+  return invoke<DiscoveredSave[]>("remove_from_savewell", {
+    path: path ?? null,
+    gameName: gameName ?? null,
+  });
+}
+
+export async function deleteSaveFile(path: string): Promise<DeleteSaveResponse> {
+  return invoke<DeleteSaveResponse>("delete_save_file", { path });
+}
+
+export async function duplicateSaveFile(path: string): Promise<DuplicateSaveResponse> {
+  return invoke<DuplicateSaveResponse>("duplicate_save_file", { path });
+}
+
+export async function createSnapshotForPath(path: string, note?: string): Promise<BackupEntry> {
+  return invoke<BackupEntry>("create_snapshot_for_path", {
+    path,
+    note: note?.trim() ? note.trim() : null,
+  });
+}
+
+export async function revealInExplorer(path: string): Promise<void> {
+  return invoke<void>("reveal_in_explorer", { path });
 }

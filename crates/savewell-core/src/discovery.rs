@@ -141,6 +141,49 @@ pub fn record_recent_file(file: &Path) {
     }
 }
 
+pub fn remove_recent_file(file: &Path) {
+    let canonical = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let p = app_data_dir().join("recent.json");
+    let mut files = fs::read(&p)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<RecentFiles>(&b).ok())
+        .map(|r| r.files)
+        .unwrap_or_default();
+    let before = files.len();
+    files.retain(|f| f != &canonical && f != file);
+    if files.len() != before {
+        if let Ok(data) = serde_json::to_vec_pretty(&RecentFiles { files }) {
+            let _ = fs::write(&p, data);
+        }
+    }
+}
+
+pub fn remove_custom_folder_matching(path_or_game_name: Option<&Path>, game_name: Option<&str>) {
+    let p = app_data_dir().join("folders.json");
+    let mut folders = list_custom_folders();
+    let before = folders.len();
+    let target_canon =
+        path_or_game_name.map(|t| fs::canonicalize(t).unwrap_or_else(|_| t.to_path_buf()));
+    folders.retain(|f| {
+        if let Some(ref tc) = target_canon {
+            if f == tc || tc.starts_with(f) {
+                return false;
+            }
+        }
+        if let Some(gn) = game_name {
+            if f.file_name().and_then(|n| n.to_str()) == Some(gn) {
+                return false;
+            }
+        }
+        true
+    });
+    if folders.len() != before {
+        if let Ok(data) = serde_json::to_vec_pretty(&UserFolders { folders }) {
+            let _ = fs::write(&p, data);
+        }
+    }
+}
+
 pub fn list_recent_files() -> Vec<PathBuf> {
     let p = app_data_dir().join("recent.json");
     fs::read(&p)

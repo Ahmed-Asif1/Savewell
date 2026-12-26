@@ -23,7 +23,7 @@ pub use compare::{compare_values, CompareChange};
 #[cfg(feature = "os")]
 pub use discovery::{
     add_custom_folder, discover_ascension_dir, discover_known_saves, list_custom_folders,
-    record_recent_file, DiscoveredSave,
+    record_recent_file, remove_custom_folder_matching, remove_recent_file, DiscoveredSave,
 };
 #[cfg(feature = "os")]
 pub use document::CommitResult;

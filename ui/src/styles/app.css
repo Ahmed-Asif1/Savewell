@@ -1824,64 +1824,6 @@ textarea:focus-visible {
   user-select: none;
 }
 
-.game-group-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.game-group-row .game-group-btn {
-  flex: 1;
-  min-width: 0;
-}
-
-.list-hide-btn,
-.save-item-hide-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-ink-muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-micro) ease, background-color var(--dur-micro) ease, color var(--dur-micro) ease;
-}
-
-.game-group-row:hover .list-hide-btn,
-.list-hide-btn:focus-visible {
-  opacity: 1;
-}
-
-.list-hide-btn:hover,
-.save-item-hide-btn:hover,
-.library-hide-btn:hover {
-  background-color: var(--color-surface-hover);
-  color: var(--color-ink);
-}
-
-.save-item-wrap {
-  position: relative;
-}
-
-.save-item-hide-btn {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 22px;
-  height: 22px;
-  background: transparent;
-  color: var(--color-ink-secondary);
-}
-
-.save-item-wrap:hover .save-item-hide-btn,
-.save-item-hide-btn:focus-visible {
-  opacity: 1;
-}
-
 .hidden-restore-btn {
   width: 100%;
   margin-top: 8px;
@@ -1905,36 +1847,89 @@ textarea:focus-visible {
   color: var(--color-accent);
 }
 
-.library-card-wrap {
-  position: relative;
-  display: flex;
+.context-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 212px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-float);
+  animation: panelEnter var(--dur-micro) var(--ease-out-expo);
 }
 
-.library-card-wrap .library-card {
+.context-menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background-color: var(--color-border-subtle);
+}
+
+.context-menu-item {
   width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
 }
 
-.library-hide-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border-subtle);
-  background: transparent;
-  color: var(--color-ink-secondary);
+.context-menu-item:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.context-menu-item.is-danger {
+  color: var(--color-danger);
+}
+
+.context-menu-item.is-danger:hover:not(:disabled) {
+  background-color: var(--color-danger-soft);
+}
+
+.context-menu-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--dur-micro) ease, background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+  flex-shrink: 0;
 }
 
-.library-card-wrap:hover .library-hide-btn,
-.library-hide-btn:focus-visible {
-  opacity: 1;
+.btn-danger-outline {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+  background: transparent;
+}
+
+.btn-danger-outline:hover:not(:disabled) {
+  background-color: var(--color-danger-soft);
+  border-color: var(--color-danger);
+}
+
+.diff-pill.is-danger {
+  color: var(--color-danger);
+  background-color: var(--color-danger-soft);
+}
+
+.add-field-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  background-color: var(--color-surface-subtle);
 }
 
 @media (prefers-reduced-motion: reduce) {
