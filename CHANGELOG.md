@@ -2,6 +2,15 @@
 
 All notable changes to Savewell are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-26
+
+### Changed
+- **Cupertino Neutral + Sapphire Blue Palette:** Replaced the mint-green palette with pure neutral alabaster (Light) and obsidian graphite (Dark) surfaces paired with authoritative Sapphire Blue (`#0066dc` / `#4d94ff`) and matching app icons, zero glassmorphism.
+- **Apple System Settings Overview (Zero Card Spam):** Replaced repetitive card boxes with calm grouped horizontal rows, hover-revealed quick-adjust tools (`+10%`, `×2`), native Apple spring toggle switches, and direct section jump links.
+- **2-Pane Section Navigator (`All fields`):** Added a sticky searchable left rail of save sections alongside the field inspector with type filters (`All`, `Numbers`, `Text`, `Toggles`), breadcrumbs, and 1-click Copy JSON.
+- **Smarter Detection:** Filtered internal engine array-length counters (`Anz_*`, `*_count`, `*_len`, hashes), unwrapped Unity ES3 array wrappers directly, surfaced real game names in the top bar, and extracted Unity ES3 global studio name / funds / year cleanly.
+- **Game Library Home & `Ctrl+K` Command Palette:** Added a multi-game Library dashboard and Spotlight-style `Ctrl+K` Command Palette for instant jumps and actions.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

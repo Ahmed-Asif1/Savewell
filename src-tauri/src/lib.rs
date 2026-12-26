@@ -79,7 +79,7 @@ fn build_open_response(doc: &SaveDocument, open_ms: u64) -> Result<OpenSaveRespo
     let root_children = if ascension.is_some() {
         Vec::new()
     } else {
-        doc.list_children("", 0, 200).map_err(|e| e.to_string())?
+        doc.list_children("", 0, 500).map_err(|e| e.to_string())?
     };
     let backups = list_backups(&doc.path).unwrap_or_default();
 
@@ -303,6 +303,13 @@ fn import_recipe_file(path: String, state: State<AppState>) -> Result<ImportedRe
 }
 
 #[tauri::command]
+fn export_save_json(state: State<AppState>) -> Result<String, String> {
+    let guard = state.session.lock().map_err(|e| e.to_string())?;
+    let doc = guard.as_ref().ok_or("No save file is currently open")?;
+    doc.export_pretty_json().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn restore_save_backup(
     backup_id: String,
     state: State<AppState>,
@@ -449,6 +456,7 @@ pub fn run() {
             create_manual_snapshot,
             open_backups_folder,
             import_recipe_file,
+            export_save_json,
             restore_save_backup,
             get_agent_info,
             check_mcp_health,

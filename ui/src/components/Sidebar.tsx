@@ -1,13 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FolderOpen, FolderPlus, Moon, RefreshCw, Sun, Terminal } from "lucide-react";
+import {
+  ChevronRight,
+  FolderOpen,
+  FolderPlus,
+  LayoutGrid,
+  Moon,
+  RefreshCw,
+  Search,
+  Sun,
+  Terminal,
+} from "lucide-react";
 import type { DiscoveredSave } from "../types/save";
 
 interface SidebarProps {
   saves: DiscoveredSave[];
   activePath: string | null;
+  inLibrary: boolean;
   loading: boolean;
   theme: "light" | "dark";
   onSelect: (path: string) => void;
+  onGoLibrary: () => void;
+  onOpenPalette: () => void;
   onOpenAny: () => void;
   onAddFolder: () => void;
   onRefresh: () => void;
@@ -54,52 +67,30 @@ function SavewellMark() {
 export function Sidebar({
   saves,
   activePath,
+  inLibrary,
   loading,
   theme,
   onSelect,
+  onGoLibrary,
+  onOpenPalette,
   onOpenAny,
   onAddFolder,
   onRefresh,
   onToggleTheme,
   onOpenAgentSheet,
 }: SidebarProps) {
-  const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const initializedGroups = useRef(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return saves;
-    return saves.filter(
-      (s) =>
-        (s.character ?? s.file_name).toLowerCase().includes(q) ||
-        s.game_name.toLowerCase().includes(q) ||
-        (s.realm ?? "").toLowerCase().includes(q) ||
-        s.slot_label.toLowerCase().includes(q)
-    );
-  }, [saves, filter]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, DiscoveredSave[]>();
-    for (const s of filtered) {
+    for (const s of saves) {
       const list = map.get(s.game_name) ?? [];
       list.push(s);
       map.set(s.game_name, list);
     }
     return Array.from(map.entries());
-  }, [filtered]);
+  }, [saves]);
 
   // Keep the first 2 games expanded by default, gently collapse the rest when 4+ games exist
   useEffect(() => {
@@ -121,12 +112,17 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Game saves">
       <div className="sidebar-header">
-        <div className="brand-mark">
+        <button
+          type="button"
+          className="brand-mark brand-btn"
+          onClick={onGoLibrary}
+          title="Open Game Library"
+        >
           <span className="brand-glyph" aria-hidden="true">
             <SavewellMark />
           </span>
           <span>Savewell</span>
-        </div>
+        </button>
         <div style={{ display: "flex", gap: 4 }}>
           <button
             type="button"
@@ -149,6 +145,35 @@ export function Sidebar({
         </div>
       </div>
 
+      <div className="sidebar-search">
+        <button
+          type="button"
+          className="search-trigger"
+          onClick={onOpenPalette}
+          aria-label="Open command palette"
+        >
+          <span className="search-trigger-left">
+            <Search size={14} />
+            <span>Quick search…</span>
+          </span>
+          <span className="kbd">Ctrl+K</span>
+        </button>
+      </div>
+
+      <div className="sidebar-nav-row">
+        <button
+          type="button"
+          className={`nav-pill-btn ${inLibrary ? "is-active" : ""}`}
+          onClick={onGoLibrary}
+        >
+          <LayoutGrid size={14} />
+          <span>All games</span>
+          <span className="game-count" style={{ marginLeft: "auto" }}>
+            {grouped.length}
+          </span>
+        </button>
+      </div>
+
       <div className="sidebar-actions">
         <button type="button" className="btn btn-sm" onClick={onOpenAny}>
           <FolderOpen size={14} />
@@ -160,20 +185,6 @@ export function Sidebar({
         </button>
       </div>
 
-      {saves.length >= 4 && (
-        <div className="sidebar-search">
-          <input
-            ref={searchRef}
-            type="search"
-            className="input"
-            placeholder="Filter games or saves (Ctrl+K)…"
-            aria-label="Filter saves"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </div>
-      )}
-
       <div className="sidebar-list">
         {loading && saves.length === 0 ? (
           <div style={{ padding: "12px 8px", fontSize: 12.5, color: "var(--color-ink-muted)" }}>
@@ -181,13 +192,11 @@ export function Sidebar({
           </div>
         ) : grouped.length === 0 ? (
           <div style={{ padding: "12px 8px", fontSize: 12.5, color: "var(--color-ink-muted)" }}>
-            {saves.length === 0
-              ? "Drop any save file here, or click Open file above."
-              : "No games or saves match that filter."}
+            Drop any save file here, or click Open file above.
           </div>
         ) : (
           grouped.map(([gameName, list]) => {
-            const isOpen = filter.trim().length > 0 || !collapsed.has(gameName);
+            const isOpen = !collapsed.has(gameName);
             return (
               <div key={gameName}>
                 <button

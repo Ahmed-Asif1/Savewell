@@ -1,8 +1,8 @@
-//! Deep, universal intelligent save analyzer for ANY game save.
-//! Recursively explores up to depth 6 (with a fast bounded node budget),
-//! transparently unwraps Unity Easy Save 3 `{"__type", "value"}` wrappers,
-//! understands parent context (Player / Character / Colony / Farm / Meta / ModelParameters),
-//! and categorizes the most useful editable fields into Claris-style Smart Collections.
+//! Deep, noise-filtered intelligent save analyzer for ANY game save.
+//! Recursively explores up to depth 5 (with a fast bounded node budget),
+//! filters out internal engine array counters (`Anz_*`, `*_count`, `*_len`, hashes),
+//! unwraps Unity Easy Save 3 `{"__type", "value"}` wrappers, and groups genuinely
+//! useful editable fields into clean Apple/Claris categories.
 
 use crate::document::{humanize_key, SaveDocument};
 use crate::patch::join_pointer;
@@ -32,9 +32,8 @@ pub struct SmartSummary {
     pub field_count: usize,
 }
 
-/// Priority keywords mapped to plain-English Claris categories.
 const KEYWORD_RULES: &[(&str, &str, i32)] = &[
-    // Resources / Currency (highest usefulness for editing!)
+    // Resources / Currency
     ("money", "Resources", 10),
     ("gold", "Resources", 10),
     ("cash", "Resources", 10),
@@ -115,7 +114,6 @@ const KEYWORD_RULES: &[(&str, &str, i32)] = &[
     ("version", "Settings", 44),
 ];
 
-/// Parent containers that almost always hold the main player/world stats
 const HIGH_SIGNAL_PARENTS: &[&str] = &[
     "player",
     "playercharacter",
@@ -141,7 +139,6 @@ const HIGH_SIGNAL_PARENTS: &[&str] = &[
     "world",
 ];
 
-/// Noisy container names (quests, dialogue logs, localized string tables, NPC dumps) to skip in Smart Overview
 const LOW_SIGNAL_PARENTS: &[&str] = &[
     "dialogue",
     "journal",
@@ -161,6 +158,53 @@ const LOW_SIGNAL_PARENTS: &[&str] = &[
     "sprites",
     "textures",
 ];
+
+fn is_internal_noise_key(lower: &str) -> bool {
+    lower.starts_with("anz")
+        || lower.starts_with("num_")
+        || lower.starts_with("count_")
+        || lower.starts_with("len_")
+        || lower.starts_with("idx")
+        || lower.starts_with("tmp")
+        || lower.starts_with("temp_")
+        || lower.starts_with("debug")
+        || lower.starts_with("cache")
+        || lower.ends_with("_count")
+        || lower.ends_with("_len")
+        || lower.ends_with("_length")
+        || lower.ends_with("_size")
+        || lower.ends_with("_idx")
+        || lower.ends_with("guid")
+        || lower.ends_with("uuid")
+        || lower.ends_with("hash")
+        || lower.contains("checksum")
+        || lower.contains("seed")
+        || lower.contains("muell")
+        || lower.contains("anti_cheat")
+        || lower.contains("anticheat")
+        || lower.contains("copy_protect")
+        || lower.contains("copyprotect")
+}
+
+/// Detects Unity Easy Save 3 wrapper objects: `{"__type": "...", "value": <inner>}`.
+pub fn is_es3_wrapper(v: &Value) -> bool {
+    let Some(obj) = v.as_object() else {
+        return false;
+    };
+    obj.len() == 2 && obj.contains_key("__type") && obj.contains_key("value")
+}
+
+/// Detects Unity Easy Save 3 scalar wrapper objects: `{"__type": "...", "value": <primitive>}`.
+pub fn is_es3_scalar_wrapper(v: &Value) -> bool {
+    let Some(obj) = v.as_object() else {
+        return false;
+    };
+    obj.len() == 2
+        && obj.contains_key("__type")
+        && obj
+            .get("value")
+            .is_some_and(|inner| !inner.is_object() && !inner.is_array())
+}
 
 pub fn analyze_generic_save(doc: &SaveDocument) -> SmartSummary {
     let fallback_title = doc
@@ -230,14 +274,7 @@ pub fn analyze_generic_save(doc: &SaveDocument) -> SmartSummary {
     }
 
     let mut categories = Vec::new();
-    for cat in [
-        "Resources",
-        "Stats",
-        "Progress",
-        "Identity",
-        "Settings",
-        "General",
-    ] {
+    for cat in ["Resources", "Stats", "Progress", "Identity", "Settings"] {
         if highlights.iter().any(|h| h.category == cat) {
             categories.push(cat.to_string());
         }
@@ -250,18 +287,6 @@ pub fn analyze_generic_save(doc: &SaveDocument) -> SmartSummary {
         group_count,
         field_count,
     }
-}
-
-/// Detects Unity Easy Save 3 wrapper objects: `{"__type": "...", "value": <primitive>}`.
-pub fn is_es3_scalar_wrapper(v: &Value) -> bool {
-    let Some(obj) = v.as_object() else {
-        return false;
-    };
-    obj.len() == 2
-        && obj.contains_key("__type")
-        && obj
-            .get("value")
-            .is_some_and(|inner| !inner.is_object() && !inner.is_array())
 }
 
 fn walk_smart(
@@ -281,7 +306,6 @@ fn walk_smart(
         return;
     };
 
-    // Skip huge flat dictionaries (> 120 keys) deep inside the tree to avoid NPC/item spam
     if depth >= 2 && map.len() > 120 {
         return;
     }
@@ -291,15 +315,81 @@ fn walk_smart(
             return;
         }
         let key_lower = k.to_ascii_lowercase();
-        if key_lower == "__type" || key_lower.starts_with("xmlns") {
+        if key_lower == "__type"
+            || key_lower.starts_with("xmlns")
+            || is_internal_noise_key(&key_lower)
+        {
             continue;
         }
 
-        // Transparently unwrap Unity Easy Save 3 scalar wrappers: target `/k/value` directly!
         if is_es3_scalar_wrapper(v) {
             if let Some(inner) = v.get("value") {
                 let target_ptr = join_pointer(&join_pointer(pointer, k), "value");
                 maybe_collect(&target_ptr, k, parents, depth, inner, out);
+                continue;
+            }
+        }
+
+        // Smart extraction for Unity ES3 global arrays (e.g., Mad Games Tycoon 2)
+        if depth == 0 && is_es3_wrapper(v) {
+            if let Some(arr) = v.get("value").and_then(Value::as_array) {
+                let base_ptr = join_pointer(&join_pointer(pointer, k), "value");
+                if key_lower == "globals_string" {
+                    if let Some(Value::String(s)) = arr.first() {
+                        if !s.trim().is_empty() && s.len() <= 40 {
+                            out.push((
+                                8,
+                                SmartField {
+                                    pointer: join_pointer(&base_ptr, "0"),
+                                    label: "Studio / Profile Name".into(),
+                                    context: Some("Globals String #1".into()),
+                                    category: "Identity".into(),
+                                    value_kind: "text".into(),
+                                    raw_value: s.clone(),
+                                    is_large_int: false,
+                                    editable: true,
+                                },
+                            ));
+                        }
+                    }
+                } else if key_lower == "globals_long" {
+                    if let Some(first) = arr.first().filter(|x| x.is_number()) {
+                        let (raw, is_large) = raw_value_info(first);
+                        if raw != "0" {
+                            out.push((
+                                6,
+                                SmartField {
+                                    pointer: join_pointer(&base_ptr, "0"),
+                                    label: "Primary Funds / Cash".into(),
+                                    context: Some("Globals Long #1".into()),
+                                    category: "Resources".into(),
+                                    value_kind: "number".into(),
+                                    raw_value: raw,
+                                    is_large_int: is_large,
+                                    editable: !is_large,
+                                },
+                            ));
+                        }
+                    }
+                } else if key_lower == "globals_int" && arr.len() > 5 {
+                    if let Some(yr) = arr.get(3).and_then(Value::as_i64) {
+                        if (1900..=2200).contains(&yr) {
+                            out.push((
+                                18,
+                                SmartField {
+                                    pointer: join_pointer(&base_ptr, "3"),
+                                    label: "Current Year".into(),
+                                    context: Some("Globals Int #4".into()),
+                                    category: "Progress".into(),
+                                    value_kind: "number".into(),
+                                    raw_value: yr.to_string(),
+                                    is_large_int: false,
+                                    editable: true,
+                                },
+                            ));
+                        }
+                    }
+                }
                 continue;
             }
         }
@@ -323,9 +413,7 @@ fn walk_smart(
                     out,
                 );
             }
-            Value::Array(_) => {
-                // Skip raw arrays in Smart Overview (user can browse/diff them in Field Finder or All Fields)
-            }
+            Value::Array(_) => {}
             _ => {
                 maybe_collect(&join_pointer(pointer, k), k, parents, depth, v, out);
             }
@@ -353,13 +441,7 @@ fn maybe_collect(
     };
 
     let lower = key.to_ascii_lowercase();
-    // Skip internal IDs, GUIDs, hashes, or technical keys
-    if lower.ends_with("guid")
-        || lower.ends_with("uuid")
-        || lower.ends_with("hash")
-        || lower.contains("checksum")
-        || lower.contains("seed")
-    {
+    if is_internal_noise_key(&lower) {
         return;
     }
 
@@ -385,12 +467,10 @@ fn maybe_collect(
 
     let (score, category) = match matched {
         Some((s, cat)) => (s + parent_bonus + (depth as i32 * 2), cat),
-        // Inside high-signal stat containers (e.g. Sir Brante `_modelParameters`, Disco `playerCharacter`),
-        // surface clean numeric stats even if their name is game-specific!
         None if kind == "number" && parent_bonus < 0 && depth <= 3 => {
             (38 + (depth as i32 * 2), "Stats")
         }
-        None if depth == 0 => (60, "General"),
+        None if depth == 0 => (64, "Settings"),
         None => return,
     };
 

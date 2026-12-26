@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ChevronRight,
+  FileJson,
+  Folder,
   GitCompare,
+  Layers,
   Pin,
   RotateCcw,
   Search,
@@ -9,6 +12,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { compareTwoSaves, listChildren, pickSaveFile, searchSave } from "../lib/tauri";
+import { ToggleSwitch } from "./ToggleSwitch";
 import type {
   CompareChange,
   PatchOp,
@@ -36,8 +40,10 @@ interface GenericInspectorProps {
   pending: Map<string, PatchOp>;
   activeTab?: UniversalTab;
   showInternalTabs?: boolean;
+  onSelectTab?: (tab: UniversalTab) => void;
   onStage: (op: PatchOp) => void;
   onUnstage: (pointer: string) => void;
+  onExportJson?: () => void;
 }
 
 function loadPins(gameKey: string): PinnedField[] {
@@ -87,23 +93,33 @@ export function GenericInspector({
   pending,
   activeTab,
   showInternalTabs = true,
+  onSelectTab,
   onStage,
   onUnstage,
+  onExportJson,
 }: GenericInspectorProps) {
   const [internalTab, setInternalTab] = useState<UniversalTab>(
     smart && smart.highlights.length > 0 ? "overview" : "browse"
   );
   const tab = activeTab ?? internalTab;
+  const switchTab = (next: UniversalTab) => {
+    setInternalTab(next);
+    onSelectTab?.(next);
+  };
 
-  const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [pins, setPins] = useState<PinnedField[]>(() => loadPins(gameKey));
 
+  // 2-Pane Section Explorer state
   const [pointer, setPointer] = useState("");
+  const [sectionFilter, setSectionFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "number" | "text" | "toggle">("all");
   const [nodes, setNodes] = useState<TreeNodeSummary[]>(rootChildren);
+  const [rootNodes, setRootNodes] = useState<TreeNodeSummary[]>(rootChildren);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
 
+  // Field Finder state
   const [otherPath, setOtherPath] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   const [compareResults, setCompareResults] = useState<CompareChange[] | null>(null);
@@ -119,14 +135,19 @@ export function GenericInspector({
     setPointer("");
     setHits(null);
     setQuery("");
-    setCategoryFilter("All");
+    setSectionFilter("");
+    setTypeFilter("all");
     if (rootChildren.length > 0) {
       setNodes(rootChildren);
+      setRootNodes(rootChildren);
       return;
     }
     setLoading(true);
-    listChildren("", 0, 250)
-      .then(setNodes)
+    listChildren("", 0, 500)
+      .then((res) => {
+        setNodes(res);
+        setRootNodes(res);
+      })
       .finally(() => setLoading(false));
   }, [currentPath, rootChildren]);
 
@@ -146,13 +167,19 @@ export function GenericInspector({
   const navigate = async (nextPointer: string) => {
     setLoading(true);
     setHits(null);
+    setTypeFilter("all");
     try {
-      const next = await listChildren(nextPointer, 0, 250);
+      const next = await listChildren(nextPointer, 0, 400);
       setPointer(nextPointer);
       setNodes(next);
     } finally {
       setLoading(false);
     }
+  };
+
+  const jumpToSection = async (targetPtr: string) => {
+    switchTab("browse");
+    await navigate(targetPtr);
   };
 
   const runSearch = async (e: React.FormEvent) => {
@@ -163,7 +190,7 @@ export function GenericInspector({
     }
     setLoading(true);
     try {
-      const res = await searchSave(query.trim(), 60);
+      const res = await searchSave(query.trim(), 80);
       setHits(res);
     } finally {
       setLoading(false);
@@ -208,47 +235,68 @@ export function GenericInspector({
     }
   };
 
-  // Merge user-pinned fields + smart detected fields cleanly
-  const overviewCards = useMemo(() => {
-    const base: SmartField[] = smart?.highlights ?? [];
-    if (categoryFilter === "Pinned") {
-      return pins.map((p) => {
-        const match = base.find((b) => b.pointer === p.pointer);
-        return (
-          match ?? {
-            pointer: p.pointer,
-            label: p.label,
-            context: "Pinned",
-            category: "Pinned",
-            value_kind: p.value_kind,
-            raw_value: p.raw_value,
-            is_large_int: false,
-            editable: true,
-          }
-        );
+  // Top-level sections for the 2-Pane Left Rail AND Overview quick-jump
+  const topSections = useMemo(
+    () => rootNodes.filter((n) => n.value_kind === "group" || n.value_kind === "list"),
+    [rootNodes]
+  );
+
+  const filteredSections = useMemo(() => {
+    const q = sectionFilter.trim().toLowerCase();
+    if (!q) return topSections;
+    return topSections.filter(
+      (s) => s.label.toLowerCase().includes(q) || s.key.toLowerCase().includes(q)
+    );
+  }, [topSections, sectionFilter]);
+
+  // Group smart highlights into Apple System Settings panels (never boxy spam!)
+  const groupedOverview = useMemo(() => {
+    const groups: Array<{ name: string; desc: string; fields: SmartField[] }> = [];
+    const base = smart?.highlights ?? [];
+
+    if (pins.length > 0) {
+      groups.push({
+        name: "Pinned favorites",
+        desc: "Fields you pinned for quick access in this game.",
+        fields: pins.map((p) => {
+          const match = base.find((b) => b.pointer === p.pointer);
+          return (
+            match ?? {
+              pointer: p.pointer,
+              label: p.label,
+              context: p.pointer,
+              category: "Pinned",
+              value_kind: p.value_kind,
+              raw_value: p.raw_value,
+              is_large_int: false,
+              editable: true,
+            }
+          );
+        }),
       });
     }
-    if (categoryFilter === "All") {
-      const pinnedExtras: SmartField[] = pins
-        .filter((p) => !base.some((b) => b.pointer === p.pointer))
-        .map((p) => ({
-          pointer: p.pointer,
-          label: p.label,
-          context: "Pinned",
-          category: "Pinned",
-          value_kind: p.value_kind,
-          raw_value: p.raw_value,
-          is_large_int: false,
-          editable: true,
-        }));
-      return [...pinnedExtras, ...base];
-    }
-    return base.filter((f) => f.category === categoryFilter);
-  }, [smart, pins, categoryFilter]);
 
+    const meta: Record<string, string> = {
+      Resources: "Currency, funds, and stockpiled materials.",
+      Stats: "Character skills, attributes, and standing.",
+      Progress: "Current date, level, chapter, and milestones.",
+      Identity: "Player, studio, empire, or world names.",
+      Settings: "Save options and gameplay toggles.",
+    };
+
+    for (const cat of ["Resources", "Stats", "Progress", "Identity", "Settings"]) {
+      const fields = base.filter((f) => f.category === cat);
+      if (fields.length > 0) {
+        groups.push({ name: cat, desc: meta[cat] ?? "", fields });
+      }
+    }
+    return groups;
+  }, [smart, pins]);
+
+  // Only show Hero Summary Strip for genuine high-signal fields (Resources / Stats / Progress / Identity)
   const heroMetrics = useMemo(() => {
-    const list = smart?.highlights ?? [];
-    const picked = list.slice(0, 3).map((h) => ({
+    const highSignal = (smart?.highlights ?? []).filter((h) => h.category !== "Settings");
+    const picked = highSignal.slice(0, 3).map((h) => ({
       label: h.label,
       value: formatHeroNumber(h.raw_value, h.value_kind),
       sub: h.context ?? h.category,
@@ -256,7 +304,7 @@ export function GenericInspector({
     picked.push({
       label: "Format",
       value: technicalFormat,
-      sub: smart ? `${smart.field_count} values · ${smart.group_count} sections` : "Universal inspector",
+      sub: smart ? `${smart.field_count} top values · ${smart.group_count} sections` : "Save file",
     });
     return picked;
   }, [smart, technicalFormat]);
@@ -288,129 +336,206 @@ export function GenericInspector({
 
   const segments = pointer ? pointer.slice(1).split("/") : [];
 
-  const rows = hits
-    ? hits.map((h) => ({
-        pointer: h.pointer,
-        label: h.label,
-        kind: h.value_kind,
-        preview: h.preview,
-        editable: !h.is_large_int && h.value_kind !== "group" && h.value_kind !== "list",
-        isLargeInt: h.is_large_int,
-        rawValue: h.raw_value,
-      }))
-    : nodes.map((n) => ({
-        pointer: n.pointer,
-        label: n.label,
-        kind: n.value_kind,
-        preview: n.preview,
-        editable: n.editable,
-        isLargeInt: n.is_large_int,
-        rawValue: n.raw_value,
-      }));
+  const rows = useMemo(() => {
+    const rawRows = hits
+      ? hits.map((h) => ({
+          pointer: h.pointer,
+          label: h.label,
+          kind: h.value_kind,
+          preview: h.preview,
+          editable: !h.is_large_int && h.value_kind !== "group" && h.value_kind !== "list",
+          isLargeInt: h.is_large_int,
+          rawValue: h.raw_value,
+        }))
+      : nodes.map((n) => ({
+          pointer: n.pointer,
+          label: n.label,
+          kind: n.value_kind,
+          preview: n.preview,
+          editable: n.editable,
+          isLargeInt: n.is_large_int,
+          rawValue: n.raw_value,
+        }));
+
+    if (typeFilter === "all") return rawRows;
+    return rawRows.filter((r) => r.kind === typeFilter);
+  }, [hits, nodes, typeFilter]);
+
+  const activeTopSection = pointer ? "/" + pointer.slice(1).split("/")[0] : "";
 
   return (
-    <div className="canvas-inner animate-panel">
+    <div
+      className={tab === "browse" ? "canvas-wide animate-panel" : "canvas-inner animate-panel"}
+    >
       {showInternalTabs && (
         <nav className="subtabs" aria-label="Universal tools">
           <button
             type="button"
             className={`subtab ${tab === "overview" ? "is-active" : ""}`}
-            onClick={() => setInternalTab("overview")}
+            onClick={() => switchTab("overview")}
           >
             Overview
           </button>
           <button
             type="button"
             className={`subtab ${tab === "browse" ? "is-active" : ""}`}
-            onClick={() => setInternalTab("browse")}
+            onClick={() => switchTab("browse")}
           >
             All fields
           </button>
           <button
             type="button"
             className={`subtab ${tab === "finder" ? "is-active" : ""}`}
-            onClick={() => setInternalTab("finder")}
+            onClick={() => switchTab("finder")}
           >
             Field Finder
           </button>
         </nav>
       )}
 
-      {/* TAB 1: CLARIS SMART OVERVIEW */}
+      {/* TAB 1: CALM APPLE SYSTEM SETTINGS OVERVIEW (ZERO CARD SPAM) */}
       {tab === "overview" && (
         <div className="animate-panel" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className="summary-strip" aria-label="Save summary">
-            {heroMetrics.map((m, idx) => (
-              <div
-                className="summary-cell"
-                key={`${m.label}-${idx}`}
-                style={{ ["--stagger" as string]: idx }}
-              >
-                <div className="summary-label">{m.label}</div>
-                <div className="summary-value">{m.value}</div>
-                <div className="summary-sub">{m.sub}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="filter-strip" aria-label="Filter detected fields">
-            {["All", ...(pins.length > 0 ? ["Pinned"] : []), ...(smart?.categories ?? [])].map(
-              (cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`chip ${categoryFilter === cat ? "is-selected" : ""}`}
-                  onClick={() => setCategoryFilter(cat)}
+          {heroMetrics.length >= 2 && (
+            <div
+              className="summary-strip"
+              style={{
+                gridTemplateColumns: `repeat(${heroMetrics.length}, minmax(0, 1fr))`,
+              }}
+              aria-label="Save highlights"
+            >
+              {heroMetrics.map((m, idx) => (
+                <div
+                  className="summary-cell"
+                  key={`${m.label}-${idx}`}
+                  style={{ ["--stagger" as string]: idx }}
                 >
-                  {cat === "Pinned" ? `Pinned (${pins.length})` : cat}
-                </button>
-              )
-            )}
-          </div>
+                  <div className="summary-label">{m.label}</div>
+                  <div className="summary-value">{m.value}</div>
+                  <div className="summary-sub">{m.sub}</div>
+                </div>
+              ))}
+            </div>
+          )}
 
-          {overviewCards.length === 0 ? (
-            <section className="panel">
-              <div className="panel-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ fontWeight: 600 }}>No standard stat names detected automatically</div>
-                <div style={{ color: "var(--color-ink-muted)", fontSize: 13 }}>
-                  Some games store stats inside numbered arrays or custom keys. Use{" "}
-                  <strong>Field Finder</strong> to compare two saves and isolate any stat in seconds,
-                  or browse <strong>All fields</strong> and pin your favorites here.
+          {groupedOverview.map((group) => (
+            <section className="panel" key={group.name}>
+              <div className="panel-head">
+                <div>
+                  <h2 className="panel-title">{group.name}</h2>
+                  {group.desc && <p className="panel-desc">{group.desc}</p>}
                 </div>
               </div>
-            </section>
-          ) : (
-            <div className="smart-grid">
-              {overviewCards.map((field, idx) => {
-                const staged = pending.get(field.pointer);
-                const val =
-                  staged && staged.op === "set" ? String(staged.value ?? "") : field.raw_value;
-                const pinned = isPinned(field.pointer);
-                return (
-                  <div
-                    className="smart-card"
-                    key={field.pointer}
-                    style={{ ["--stagger" as string]: Math.min(idx, 8) }}
-                  >
-                    <div className="smart-card-top">
-                      <span className="smart-cat">{field.category}</span>
-                      <div className="smart-card-actions">
-                        {staged && (
-                          <button
-                            type="button"
-                            className="undo-chip"
-                            aria-label={`Reset ${field.label}`}
-                            title={`Reset ${field.label} to ${field.raw_value}`}
-                            onClick={() => onUnstage(field.pointer)}
-                          >
-                            <RotateCcw size={11} />
-                          </button>
+              <div className="row-list">
+                {group.fields.map((field) => {
+                  const staged = pending.get(field.pointer);
+                  const val =
+                    staged && staged.op === "set" ? String(staged.value ?? "") : field.raw_value;
+                  const pinned = isPinned(field.pointer);
+                  return (
+                    <div
+                      className={`field-row ${staged ? "is-modified-row" : ""}`}
+                      key={field.pointer}
+                    >
+                      <div>
+                        <div className="field-label">{field.label}</div>
+                        <div className="field-sub">
+                          {field.context ?? field.pointer}
+                        </div>
+                      </div>
+                      <div className="field-controls">
+                        {field.editable && field.value_kind === "number" && (
+                          <div className="row-hover-tools">
+                            {[
+                              { label: "+10%", mult: 1.1, floor: 1 },
+                              { label: "×2", mult: 2.0, floor: 10 },
+                            ].map((b) => (
+                              <button
+                                key={b.label}
+                                type="button"
+                                className="quick-bump"
+                                onClick={() => {
+                                  const next = bumpNumber(val, b.mult, b.floor);
+                                  if (next !== null) {
+                                    stagePrimitive(
+                                      field.pointer,
+                                      field.label,
+                                      "number",
+                                      String(next),
+                                      field.raw_value
+                                    );
+                                  }
+                                }}
+                              >
+                                {b.label}
+                              </button>
+                            ))}
+                          </div>
                         )}
+
+                        {staged && (
+                          <>
+                            <span className="diff-pill">Edited</span>
+                            <button
+                              type="button"
+                              className="undo-chip"
+                              aria-label={`Reset ${field.label}`}
+                              title={`Reset to ${field.raw_value}`}
+                              onClick={() => onUnstage(field.pointer)}
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          </>
+                        )}
+
+                        {!field.editable ? (
+                          <span className="tabular" style={{ fontWeight: 500 }}>
+                            {field.raw_value}
+                          </span>
+                        ) : field.value_kind === "toggle" ? (
+                          <div className="toggle-row">
+                            <ToggleSwitch
+                              checked={val === "true"}
+                              label={field.label}
+                              onChange={(next) =>
+                                stagePrimitive(
+                                  field.pointer,
+                                  field.label,
+                                  "toggle",
+                                  String(next),
+                                  field.raw_value
+                                )
+                              }
+                            />
+                            <span className="toggle-state-text">
+                              {val === "true" ? "On" : "Off"}
+                            </span>
+                          </div>
+                        ) : (
+                          <input
+                            type={field.value_kind === "number" ? "number" : "text"}
+                            step="any"
+                            aria-label={field.label}
+                            className={`input ${field.value_kind === "number" ? "input-num" : "input-wide"}`}
+                            style={{ width: field.value_kind === "number" ? 148 : 220 }}
+                            value={val}
+                            onChange={(e) =>
+                              stagePrimitive(
+                                field.pointer,
+                                field.label,
+                                field.value_kind,
+                                e.target.value,
+                                field.raw_value
+                              )
+                            }
+                          />
+                        )}
+
                         <button
                           type="button"
                           className={`pin-btn ${pinned ? "is-pinned" : ""}`}
                           aria-label={pinned ? `Unpin ${field.label}` : `Pin ${field.label}`}
-                          title={pinned ? "Unpin from favorites" : "Pin to top for this game"}
+                          title={pinned ? "Unpin" : "Pin to favorites"}
                           onClick={() =>
                             togglePin({
                               pointer: field.pointer,
@@ -420,198 +545,233 @@ export function GenericInspector({
                             })
                           }
                         >
-                          <Pin size={12} />
+                          <Pin size={13} />
                         </button>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
 
-                    <div>
-                      {field.context && (
-                        <div className="smart-context" title={field.pointer}>
-                          {field.context}
-                        </div>
-                      )}
-                      <div className="smart-label" title={field.label}>
-                        {field.label}
-                      </div>
-                    </div>
-
-                    <div className="smart-input-row">
-                      {!field.editable ? (
-                        <span className="summary-value" style={{ fontSize: 15 }}>
-                          {field.raw_value}
-                        </span>
-                      ) : field.value_kind === "toggle" ? (
-                        <select
-                          className="select"
-                          aria-label={field.label}
-                          value={val}
-                          onChange={(e) =>
-                            stagePrimitive(
-                              field.pointer,
-                              field.label,
-                              "toggle",
-                              e.target.value,
-                              field.raw_value
-                            )
-                          }
-                        >
-                          <option value="true">Yes</option>
-                          <option value="false">No</option>
-                        </select>
-                      ) : (
-                        <input
-                          type={field.value_kind === "number" ? "number" : "text"}
-                          step="any"
-                          aria-label={field.label}
-                          className={`input ${field.value_kind === "number" ? "tabular" : ""}`}
-                          value={val}
-                          onChange={(e) =>
-                            stagePrimitive(
-                              field.pointer,
-                              field.label,
-                              field.value_kind,
-                              e.target.value,
-                              field.raw_value
-                            )
-                          }
-                        />
-                      )}
-                    </div>
-
-                    {field.editable && field.value_kind === "number" && (
-                      <div className="quick-bump-row" aria-label={`Quick adjust ${field.label}`}>
-                        {[
-                          { label: "+10%", mult: 1.1, floor: 1 },
-                          { label: "+50%", mult: 1.5, floor: 5 },
-                          { label: "×2", mult: 2.0, floor: 10 },
-                        ].map((b) => (
-                          <button
-                            key={b.label}
-                            type="button"
-                            className="quick-bump"
-                            onClick={() => {
-                              const next = bumpNumber(val, b.mult, b.floor);
-                              if (next !== null) {
-                                stagePrimitive(
-                                  field.pointer,
-                                  field.label,
-                                  "number",
-                                  String(next),
-                                  field.raw_value
-                                );
-                              }
-                            }}
-                          >
-                            {b.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+          {/* Direct Jump to Save Sections & Field Finder */}
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h2 className="panel-title">
+                  Explore save sections ({topSections.length})
+                </h2>
+                <p className="panel-desc">
+                  Jump directly into any section of this file, or use Field Finder to isolate hidden stats in seconds.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => switchTab("finder")}
+                >
+                  <GitCompare size={13} />
+                  <span>Field Finder</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => switchTab("browse")}
+                >
+                  <Layers size={13} />
+                  <span>Browse all</span>
+                </button>
+              </div>
             </div>
-          )}
+            {topSections.length > 0 && (
+              <div className="panel-body">
+                <div className="section-jump-grid">
+                  {topSections.slice(0, 12).map((sec) => (
+                    <button
+                      key={sec.pointer}
+                      type="button"
+                      className="section-jump-btn"
+                      onClick={() => jumpToSection(sec.pointer)}
+                    >
+                      <span className="section-jump-left">
+                        <Folder size={14} style={{ color: "var(--color-accent)", flexShrink: 0 }} />
+                        <span className="section-jump-name">{sec.label}</span>
+                      </span>
+                      <span className="game-count">{sec.preview}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
-      {/* TAB 2: ALL SAVE FIELDS */}
+      {/* TAB 2: 2-PANE APPLE FINDER / CLARIS MASTER-DETAIL EXPLORER */}
       {tab === "browse" && (
-        <section className="panel animate-panel">
-          <div className="panel-head">
-            <div>
-              <h2 className="panel-title">Browse all save values</h2>
-              <p className="panel-desc">
-                Simple values appear first. Pin any field to keep it in your Overview for this game.
-              </p>
-            </div>
-            <form onSubmit={runSearch} style={{ display: "flex", gap: 8 }}>
+        <div className="explorer-split animate-panel">
+          {/* Left Rail: Searchable Sections */}
+          <aside className="explorer-rail" aria-label="Save sections">
+            <div className="explorer-rail-head">
+              <div className="explorer-rail-title">
+                Sections ({topSections.length})
+              </div>
               <input
                 type="search"
-                className="input input-wide"
-                placeholder="Search any name or number…"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  if (!e.target.value.trim()) setHits(null);
-                }}
+                className="input"
+                style={{ width: "100%", height: 32, fontSize: 12.5 }}
+                placeholder="Filter sections…"
+                value={sectionFilter}
+                onChange={(e) => setSectionFilter(e.target.value)}
               />
-              <button type="submit" className="btn">
-                <Search size={14} />
-                <span>Search</span>
-              </button>
-            </form>
-          </div>
+            </div>
 
-          {!hits && (
-            <div
-              style={{
-                padding: "10px 20px",
-                borderBottom: "1px solid var(--color-border)",
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 4,
-                fontSize: 12.5,
-              }}
-            >
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => navigate("")}>
-                Top
+            <div className="explorer-rail-list">
+              <button
+                type="button"
+                className={`explorer-rail-item ${pointer === "" && !hits ? "is-active" : ""}`}
+                onClick={() => navigate("")}
+              >
+                <span className="explorer-rail-name">Top-level values</span>
+                <span className="game-count">{rootNodes.length}</span>
               </button>
-              {segments.map((seg, idx) => {
-                const target = "/" + segments.slice(0, idx + 1).join("/");
+
+              {filteredSections.map((sec) => {
+                const isSelected = !hits && (pointer === sec.pointer || activeTopSection === sec.pointer);
                 return (
-                  <span key={target} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                    <ChevronRight size={13} style={{ color: "var(--color-ink-muted)" }} />
-                    <button
-                      type="button"
-                      className="btn btn-quiet btn-sm"
-                      onClick={() => navigate(target)}
-                    >
-                      {seg.replace(/~1/g, "/").replace(/~0/g, "~")}
-                    </button>
-                  </span>
+                  <button
+                    key={sec.pointer}
+                    type="button"
+                    className={`explorer-rail-item ${isSelected ? "is-active" : ""}`}
+                    onClick={() => navigate(sec.pointer)}
+                    title={sec.pointer}
+                  >
+                    <span className="explorer-rail-name">{sec.label}</span>
+                    <span className="game-count">{sec.child_count ?? ""}</span>
+                  </button>
                 );
               })}
             </div>
-          )}
+          </aside>
 
-          {loading ? (
-            <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
-              Loading fields…
+          {/* Right Pane: Crisp Field Inspector */}
+          <section className="panel explorer-main">
+            <div className="panel-head">
+              <div style={{ minWidth: 0 }}>
+                <div className="breadcrumb-row">
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    onClick={() => navigate("")}
+                  >
+                    Top
+                  </button>
+                  {segments.map((seg, idx) => {
+                    const target = "/" + segments.slice(0, idx + 1).join("/");
+                    return (
+                      <span
+                        key={target}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                      >
+                        <ChevronRight size={13} style={{ color: "var(--color-ink-muted)" }} />
+                        <button
+                          type="button"
+                          className="btn btn-quiet btn-sm"
+                          onClick={() => navigate(target)}
+                        >
+                          {seg.replace(/~1/g, "/").replace(/~0/g, "~")}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form onSubmit={runSearch} style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                <input
+                  type="search"
+                  className="input"
+                  style={{ width: 196, height: 32 }}
+                  placeholder="Search whole save…"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    if (!e.target.value.trim()) setHits(null);
+                  }}
+                />
+                <button type="submit" className="btn btn-sm">
+                  <Search size={13} />
+                  <span>Search</span>
+                </button>
+                {onExportJson && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    title="Copy decoded save as readable JSON"
+                    onClick={onExportJson}
+                  >
+                    <FileJson size={13} />
+                    <span>JSON</span>
+                  </button>
+                )}
+              </form>
             </div>
-          ) : rows.length === 0 ? (
-            <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
-              {hits ? "Nothing matched that search." : "Nothing inside this group."}
+
+            <div className="explorer-toolbar">
+              <div className="filter-strip">
+                {(
+                  [
+                    ["all", "All"],
+                    ["number", "Numbers"],
+                    ["text", "Text"],
+                    ["toggle", "Toggles"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`chip ${typeFilter === id ? "is-selected" : ""}`}
+                    onClick={() => setTypeFilter(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span style={{ fontSize: 12, color: "var(--color-ink-muted)" }}>
+                {hits ? `${rows.length} search matches` : `${rows.length} items`}
+              </span>
             </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Setting</th>
-                  <th>Type</th>
-                  <th>Value</th>
-                </tr>
-              </thead>
-              <tbody>
+
+            {loading ? (
+              <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
+                Loading fields…
+              </div>
+            ) : rows.length === 0 ? (
+              <div className="panel-body" style={{ color: "var(--color-ink-muted)" }}>
+                {hits ? "Nothing matched that search." : "No matching fields in this section."}
+              </div>
+            ) : (
+              <div className="row-list explorer-rows">
                 {rows.map((r) => {
                   const staged = pending.get(r.pointer);
                   const val =
                     staged && staged.op === "set" ? String(staged.value ?? "") : (r.rawValue ?? "");
                   const pinned = isPinned(r.pointer);
                   return (
-                    <tr key={r.pointer}>
-                      <td>
-                        <div style={{ fontWeight: 500 }}>{r.label}</div>
-                        {hits && (
-                          <div className="mono" style={{ fontSize: 11.5, color: "var(--color-ink-muted)" }}>
-                            {r.pointer}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ color: "var(--color-ink-muted)" }}>{r.kind}</td>
-                      <td>
+                    <div
+                      className={`field-row ${staged ? "is-modified-row" : ""}`}
+                      key={r.pointer}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div className="field-label">{r.label}</div>
+                        <div className="field-sub mono" style={{ fontSize: 11.5 }}>
+                          {hits ? r.pointer : r.kind}
+                        </div>
+                      </div>
+
+                      <div className="field-controls">
                         {r.kind === "group" || r.kind === "list" ? (
                           <button
                             type="button"
@@ -622,22 +782,24 @@ export function GenericInspector({
                             <ChevronRight size={14} />
                           </button>
                         ) : r.isLargeInt ? (
-                          <span className="mono" style={{ fontSize: 12.5, color: "var(--color-ink-muted)" }}>
+                          <span
+                            className="mono"
+                            style={{ fontSize: 12.5, color: "var(--color-ink-muted)" }}
+                          >
                             {r.rawValue} (protected ID)
                           </span>
                         ) : r.kind === "toggle" ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <select
-                              className="select"
-                              style={{ height: 30 }}
-                              value={val}
-                              onChange={(e) =>
-                                stagePrimitive(r.pointer, r.label, "toggle", e.target.value, r.rawValue)
+                          <>
+                            <ToggleSwitch
+                              checked={val === "true"}
+                              label={r.label}
+                              onChange={(next) =>
+                                stagePrimitive(r.pointer, r.label, "toggle", String(next), r.rawValue)
                               }
-                            >
-                              <option value="true">Yes</option>
-                              <option value="false">No</option>
-                            </select>
+                            />
+                            <span className="toggle-state-text">
+                              {val === "true" ? "On" : "Off"}
+                            </span>
                             <button
                               type="button"
                               className={`pin-btn ${pinned ? "is-pinned" : ""}`}
@@ -653,19 +815,9 @@ export function GenericInspector({
                             >
                               <Pin size={12} />
                             </button>
-                          </div>
+                          </>
                         ) : (
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <input
-                              type={r.kind === "number" ? "number" : "text"}
-                              step="any"
-                              className={`input ${r.kind === "number" ? "input-num" : "input-wide"}`}
-                              style={{ height: 30 }}
-                              value={val}
-                              onChange={(e) =>
-                                stagePrimitive(r.pointer, r.label, r.kind, e.target.value, r.rawValue)
-                              }
-                            />
+                          <>
                             {staged && (
                               <>
                                 <span className="diff-pill">Edited</span>
@@ -679,6 +831,16 @@ export function GenericInspector({
                                 </button>
                               </>
                             )}
+                            <input
+                              type={r.kind === "number" ? "number" : "text"}
+                              step="any"
+                              className={`input ${r.kind === "number" ? "input-num" : "input-wide"}`}
+                              style={{ height: 32 }}
+                              value={val}
+                              onChange={(e) =>
+                                stagePrimitive(r.pointer, r.label, r.kind, e.target.value, r.rawValue)
+                              }
+                            />
                             <button
                               type="button"
                               className={`pin-btn ${pinned ? "is-pinned" : ""}`}
@@ -695,19 +857,19 @@ export function GenericInspector({
                             >
                               <Pin size={12} />
                             </button>
-                          </div>
+                          </>
                         )}
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          )}
-        </section>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
-      {/* TAB 3: GUIDED FIELD FINDER (2-SAVE STAT ISOLATOR) */}
+      {/* TAB 3: GUIDED FIELD FINDER */}
       {tab === "finder" && (
         <section className="panel animate-panel">
           <div className="panel-head">
@@ -753,17 +915,7 @@ export function GenericInspector({
           )}
 
           {compareResults !== null && (
-            <div
-              style={{
-                padding: "12px 20px",
-                borderBottom: "1px solid var(--color-border)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                flexWrap: "wrap",
-                gap: 8,
-              }}
-            >
+            <div className="explorer-toolbar">
               <div className="filter-strip">
                 <button
                   type="button"

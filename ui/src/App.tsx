@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, FolderOpen, ShieldCheck, Undo2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ShieldCheck, Undo2, X } from "lucide-react";
 import { AgentModal } from "./components/AgentModal";
 import { AscensionEditor } from "./components/AscensionEditor";
 import { BackupPanel } from "./components/BackupPanel";
+import { CommandPalette } from "./components/CommandPalette";
 import { DiffDrawer } from "./components/DiffDrawer";
 import { GenericInspector, type UniversalTab } from "./components/GenericInspector";
+import { LibraryView } from "./components/LibraryView";
 import { Sidebar } from "./components/Sidebar";
 import {
   addGameFolder,
   commitPatches,
   createManualSnapshot,
   discoverSaves,
+  exportSaveJson,
   importRecipeFile,
   listenForFileDrops,
   openBackupsFolder,
@@ -41,6 +44,8 @@ export function App() {
   const [snapshotting, setSnapshotting] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inLibrary, setInLibrary] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
   const autoOpenedRef = useRef(false);
@@ -61,6 +66,7 @@ export function App() {
     try {
       const res = await openSave(path);
       setSession(res);
+      setInLibrary(false);
       setPending(new Map());
       setReviewPreview(null);
       setMode(res.ascension ? "character" : "overview");
@@ -184,6 +190,16 @@ export function App() {
     }
   };
 
+  const handleExportJson = async () => {
+    try {
+      const json = await exportSaveJson();
+      await navigator.clipboard.writeText(json);
+      showToast("Copied readable JSON to clipboard.");
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   const openReview = useCallback(async () => {
     if (pending.size === 0) return;
     try {
@@ -205,7 +221,11 @@ export function App() {
       if (e.key === "Escape") {
         setReviewPreview(null);
         setAgentOpen(false);
+        setPaletteOpen(false);
         setShortcutsOpen(false);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         if (pending.size > 0) {
           e.preventDefault();
@@ -257,6 +277,11 @@ export function App() {
     }
   };
 
+  const activeGameName =
+    saves.find((s) => s.path === session?.metadata.path)?.game_name ??
+    session?.metadata.profile_label ??
+    "Savewell";
+
   const pageTitle =
     session?.ascension?.display_name ??
     session?.smart?.inferred_title ??
@@ -293,10 +318,13 @@ export function App() {
 
       <Sidebar
         saves={saves}
-        activePath={session?.metadata.path ?? null}
+        activePath={inLibrary ? null : (session?.metadata.path ?? null)}
+        inLibrary={inLibrary || !session}
         loading={loadingList}
         theme={theme}
         onSelect={loadPath}
+        onGoLibrary={() => setInLibrary(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
         onOpenAny={handleOpenAny}
         onAddFolder={handleAddFolder}
         onRefresh={refreshSaves}
@@ -305,12 +333,12 @@ export function App() {
       />
 
       <main className="main-pane">
-        {session && (
+        {session && !inLibrary && (
           <header className="topbar">
             <div className="topbar-title-group">
               <h1 className="topbar-title">{pageTitle}</h1>
               <div className="topbar-meta">
-                <span>{session.metadata.profile_label}</span>
+                <span>{activeGameName}</span>
                 {session.ascension ? (
                   <span>
                     World of {session.ascension.world_name}, Year {session.ascension.year}
@@ -318,13 +346,13 @@ export function App() {
                 ) : (
                   <span>{session.metadata.file_name}</span>
                 )}
-                <span>{session.metadata.format_label}</span>
+                <span>{session.metadata.technical_format}</span>
               </div>
             </div>
 
             <div className="topbar-right">
               <span className={`status-pill ${statusTone}`} role="status">
-                <span className="status-dot" aria-hidden="true" />
+                {statusTone === "is-safe" ? <ShieldCheck size={13} /> : <AlertTriangle size={13} />}
                 <span>{statusText}</span>
               </span>
 
@@ -442,17 +470,14 @@ export function App() {
               <h2 className="empty-title">Opening save</h2>
               <p className="empty-copy">Reading your save file safely…</p>
             </div>
-          ) : !session ? (
-            <div className="empty-state">
-              <h2 className="empty-title">Choose a save to begin</h2>
-              <p className="empty-copy">
-                Drop any save file onto this window, pick one on the left, or open a file manually. Your original is always backed up first.
-              </p>
-              <button type="button" className="btn btn-primary" onClick={handleOpenAny}>
-                <FolderOpen size={15} />
-                <span>Open a save file</span>
-              </button>
-            </div>
+          ) : !session || inLibrary ? (
+            <LibraryView
+              saves={saves}
+              loading={loadingList}
+              onOpenSave={loadPath}
+              onOpenFile={handleOpenAny}
+              onAddFolder={handleAddFolder}
+            />
           ) : mode === "character" && session.ascension ? (
             <AscensionEditor
               view={session.ascension}
@@ -473,10 +498,7 @@ export function App() {
           ) : (
             <GenericInspector
               currentPath={session.metadata.path}
-              gameKey={
-                saves.find((s) => s.path === session.metadata.path)?.game_name ??
-                session.metadata.profile_label
-              }
+              gameKey={activeGameName}
               technicalFormat={session.metadata.technical_format}
               smart={session.smart}
               rootChildren={session.root_children}
@@ -489,8 +511,12 @@ export function App() {
                       : "overview") as UniversalTab)
               }
               showInternalTabs={Boolean(session.ascension)}
+              onSelectTab={(nextTab) => {
+                if (!session.ascension) setMode(nextTab);
+              }}
               onStage={stageOp}
               onUnstage={unstageOp}
+              onExportJson={handleExportJson}
             />
           )}
         </div>
@@ -526,6 +552,27 @@ export function App() {
       )}
 
       {agentOpen && <AgentModal onClose={() => setAgentOpen(false)} />}
+
+      {paletteOpen && (
+        <CommandPalette
+          saves={saves}
+          hasSession={Boolean(session)}
+          theme={theme}
+          onClose={() => setPaletteOpen(false)}
+          onSelectSave={loadPath}
+          onGoLibrary={() => setInLibrary(true)}
+          onOpenFile={handleOpenAny}
+          onAddFolder={handleAddFolder}
+          onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+          onOpenAgent={() => setAgentOpen(true)}
+          onSnapshot={() => handleManualSnapshot("Quick snapshot")}
+          onExportJson={handleExportJson}
+          onOpenFieldFinder={() => {
+            setInLibrary(false);
+            setMode(session?.ascension ? "advanced" : "finder");
+          }}
+        />
+      )}
 
       {shortcutsOpen && (
         <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">

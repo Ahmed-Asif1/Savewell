@@ -247,21 +247,36 @@ impl SaveDocument {
         limit: usize,
     ) -> Result<Vec<TreeNodeSummary>> {
         let root = self.root()?;
-        let node = if pointer.is_empty() || pointer == "/" {
+        let mut node = if pointer.is_empty() || pointer == "/" {
             root
         } else {
             root.pointer(pointer)
                 .ok_or_else(|| SavewellError::PointerNotFound(pointer.to_string()))?
         };
 
-        let base = if pointer == "/" { "" } else { pointer };
+        let mut base = if pointer == "/" {
+            String::new()
+        } else {
+            pointer.to_string()
+        };
+
+        // Transparently step inside Unity ES3 `{"__type": ..., "value": [...]}` wrapper when opened
+        if crate::smart::is_es3_wrapper(node) {
+            if let Some(inner) = node.get("value") {
+                if inner.is_object() || inner.is_array() {
+                    node = inner;
+                    base = join_pointer(&base, "value");
+                }
+            }
+        }
+
         let mut scalars = Vec::new();
         let mut containers = Vec::new();
 
         match node {
             Value::Object(map) => {
                 for (k, v) in map.iter().skip(offset).take(limit) {
-                    let summary = summarize_node(k, &join_pointer(base, k), v);
+                    let summary = summarize_node(k, &join_pointer(&base, k), v);
                     if summary.child_count.is_some() {
                         containers.push(summary);
                     } else {
@@ -272,7 +287,7 @@ impl SaveDocument {
             Value::Array(arr) => {
                 for (i, v) in arr.iter().enumerate().skip(offset).take(limit) {
                     let key = i.to_string();
-                    scalars.push(summarize_node(&key, &join_pointer(base, &key), v));
+                    scalars.push(summarize_node(&key, &join_pointer(&base, &key), v));
                 }
             }
             _ => {}
@@ -534,8 +549,8 @@ pub fn humanize_key(key: &str) -> String {
 }
 
 fn summarize_node(key: &str, pointer: &str, value: &Value) -> TreeNodeSummary {
-    // Transparently unwrap Unity Easy Save 3 `{"__type": ..., "value": <primitive>}` wrappers!
-    if crate::smart::is_es3_scalar_wrapper(value) {
+    // Transparently unwrap Unity Easy Save 3 `{"__type": ..., "value": <inner>}` wrappers (both scalar & array/object)!
+    if crate::smart::is_es3_wrapper(value) {
         if let Some(inner) = value.get("value") {
             let unwrapped_ptr = join_pointer(pointer, "value");
             return summarize_node(key, &unwrapped_ptr, inner);

@@ -175,6 +175,10 @@ export async function importRecipeFile(path: string): Promise<ImportedRecipe> {
   return invoke<ImportedRecipe>("import_recipe_file", { path });
 }
 
+export async function exportSaveJson(): Promise<string> {
+  return invoke<string>("export_save_json");
+}
+
 export async function restoreSaveBackup(backupId: string): Promise<OpenSaveResponse> {
   return invoke<OpenSaveResponse>("restore_save_backup", { backupId });
 }
