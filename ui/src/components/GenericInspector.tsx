@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BookmarkPlus,
   ChevronRight,
   FileJson,
   Folder,
@@ -11,10 +12,11 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import { compareTwoSaves, listChildren, pickSaveFile, searchSave } from "../lib/tauri";
+import { compareTwoSaves, listChildren, pickSaveFile, saveGameProfile, searchSave } from "../lib/tauri";
 import { ToggleSwitch } from "./ToggleSwitch";
 import type {
   CompareChange,
+  OpenSaveResponse,
   PatchOp,
   SearchHit,
   SmartField,
@@ -44,6 +46,7 @@ interface GenericInspectorProps {
   onStage: (op: PatchOp) => void;
   onUnstage: (pointer: string) => void;
   onExportJson?: () => void;
+  onProfileSaved?: (savedPath: string, refreshed: OpenSaveResponse | null) => void;
 }
 
 function loadPins(gameKey: string): PinnedField[] {
@@ -97,6 +100,7 @@ export function GenericInspector({
   onStage,
   onUnstage,
   onExportJson,
+  onProfileSaved,
 }: GenericInspectorProps) {
   const [internalTab, setInternalTab] = useState<UniversalTab>(
     smart && smart.highlights.length > 0 ? "overview" : "browse"
@@ -126,6 +130,9 @@ export function GenericInspector({
   const [compareError, setCompareError] = useState<string | null>(null);
   const [diffMode, setDiffMode] = useState<"all" | "up" | "down" | "numbers">("all");
   const [diffFilter, setDiffFilter] = useState("");
+  const [profileName, setProfileName] = useState(gameKey);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setPins(loadPins(gameKey));
@@ -333,6 +340,59 @@ export function GenericInspector({
       return true;
     });
   }, [compareResults, diffMode, diffFilter]);
+
+  useEffect(() => {
+    setProfileName(gameKey);
+    setProfileMsg(null);
+  }, [gameKey]);
+
+  const handleSaveDiscoveredProfile = async () => {
+    const cleanName = profileName.trim() || gameKey || "Custom Game";
+    const slug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "custom-game";
+
+    const candidateFields =
+      pins.length > 0
+        ? pins.map((p) => ({
+            pointer: p.pointer,
+            label: p.label,
+            category: p.value_kind === "number" ? "Resources" : "Stats",
+          }))
+        : (filteredDiffs ?? []).slice(0, 12).map((c) => {
+            const rawLabel = c.pointer.split("/").filter(Boolean).pop() ?? c.pointer;
+            const pretty = rawLabel
+              .replace(/[_-]+/g, " ")
+              .replace(/\b\w/g, (ch) => ch.toUpperCase());
+            return {
+              pointer: c.pointer,
+              label: pretty,
+              category: "Resources",
+            };
+          });
+
+    if (candidateFields.length === 0) return;
+
+    setSavingProfile(true);
+    setProfileMsg(null);
+    try {
+      const res = await saveGameProfile({
+        id: slug,
+        name: cleanName,
+        process_names: [],
+        detect_pointers: candidateFields.slice(0, 3).map((f) => f.pointer),
+        title_pointer: null,
+        fields: candidateFields,
+      });
+      setProfileMsg(`Saved reusable profile for ${cleanName} (${candidateFields.length} fields).`);
+      onProfileSaved?.(res.saved_path, res.refreshed);
+    } catch (e) {
+      setProfileMsg(`Could not save profile: ${String(e)}`);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const segments = pointer ? pointer.slice(1).split("/") : [];
 
@@ -911,6 +971,40 @@ export function GenericInspector({
           {compareError && (
             <div className="panel-body">
               <div className="notice notice-danger">{compareError}</div>
+            </div>
+          )}
+
+          {(pins.length > 0 || (filteredDiffs && filteredDiffs.length > 0)) && (
+            <div className="explorer-toolbar" style={{ borderTop: "1px solid var(--color-border-subtle)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12.5, fontWeight: 500 }}>Save as permanent game profile:</span>
+                <input
+                  type="text"
+                  className="input"
+                  style={{ height: 30, width: 190 }}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="Game name"
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={savingProfile}
+                  onClick={handleSaveDiscoveredProfile}
+                >
+                  <BookmarkPlus size={13} />
+                  <span>
+                    {savingProfile
+                      ? "Saving…"
+                      : pins.length > 0
+                        ? `Save profile (${pins.length} pinned)`
+                        : `Save profile (${Math.min(filteredDiffs?.length ?? 0, 12)} found)`}
+                  </span>
+                </button>
+              </div>
+              {profileMsg && (
+                <span style={{ fontSize: 12.5, color: "var(--color-accent)" }}>{profileMsg}</span>
+              )}
             </div>
           )}
 

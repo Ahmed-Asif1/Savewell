@@ -1,0 +1,31 @@
+# Winget manifest template for Savewell (submit to microsoft/winget-pkgs)
+PackageIdentifier: AhmedAsif1.Savewell
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: Ahmed Asif
+PublisherUrl: https://github.com/Ahmed-Asif1/Savewell
+PackageName: Savewell
+PackageUrl: https://github.com/Ahmed-Asif1/Savewell
+License: MIT
+LicenseUrl: https://github.com/Ahmed-Asif1/Savewell/blob/main/LICENSE
+ShortDescription: Calm, safe, byte-exact local game save editor & MCP server for 24 offline game save formats.
+Tags:
+  - save-editor
+  - gaming
+  - mcp
+  - sqlite
+  - unreal-engine
+  - rust
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: Savewell\Savewell.exe
+        PortableCommandAlias: savewell-desktop
+      - RelativeFilePath: Savewell\savewell-cli.exe
+        PortableCommandAlias: savewell-cli
+    InstallerUrl: https://github.com/Ahmed-Asif1/Savewell/releases/download/v0.3.0/Savewell-v0.3.0-windows-x64.zip
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_RELEASE
+ManifestType: singleton
+ManifestVersion: 1.6.0

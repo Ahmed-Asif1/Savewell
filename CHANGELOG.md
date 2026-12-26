@@ -2,6 +2,20 @@
 
 All notable changes to Savewell are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- **Interactive "Save Profile from Found Fields" (Desktop UI):** Turn pinned or compared fields inside **Field Finder** into a permanent, reusable data-only TOML game profile in one click — Overview refreshes immediately with zero coding required.
+- **One-Command AI Editor Auto-Connect (`savewell-cli connect --auto` & Desktop UI):** Safely detects and wires Cursor, Claude Code, Claude Desktop (including Windows MSIX / `Claude-Data`), Antigravity, and Windsurf with symlink-checked atomic JSON merging, plus `--profile compact` (6 daily tools) and `--dry-run`.
+- **MCP Tool Annotations & Compact Profile:** Added standard MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and `When to call:` / `Returns:` guidance across all 14 tools, plus `--profile compact` (`SAVEWELL_MCP_PROFILE=compact`).
+- **Claude Code Plugin Marketplace & Directory Docs:** Added `.claude-plugin/marketplace.json`, `plugins/savewell/`, `docs/mcp-directory-listing.md`, and `profiles/README.md` (15-line community TOML contribution guide).
+- **Packaging & Visual Proof:** Added Scoop, Homebrew Cask, and Winget manifest templates under `packaging/`, plus synthetic Light & Dark screenshots and honest comparison table in `README.md`.
+
+### Fixed
+- **File Explorer Default Filter:** Defaulted `Open file` to `All Files (*.*)` first (with SQLite & Common Save filters below) so `.db`, `.sqlite`, `.db3`, `.s3db`, `.gvas`, and extensionless saves are immediately selectable; expanded `Add folder` scan depth to 4.
+- **macOS Release CI Runner:** Updated macOS Apple Silicon release runner from retired `macos-14` to `macos-15` so Windows, macOS (`arm64` + `x64`), and Linux releases all pass green.
+- **Repository Branding:** Updated all URLs, badges, and packaging scripts to `https://github.com/Ahmed-Asif1/Savewell`.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

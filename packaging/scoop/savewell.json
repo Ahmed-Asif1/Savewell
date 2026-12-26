@@ -1,0 +1,29 @@
+{
+  "version": "0.3.0",
+  "description": "Calm, safe, byte-exact local game save editor and MCP server supporting 24 formats across Windows, macOS, and Linux.",
+  "homepage": "https://github.com/Ahmed-Asif1/Savewell",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Ahmed-Asif1/Savewell/releases/download/v0.3.0/Savewell-v0.3.0-windows-x64.zip",
+      "extract_dir": "Savewell"
+    }
+  },
+  "bin": [
+    "savewell-cli.exe"
+  ],
+  "shortcuts": [
+    [
+      "Savewell.exe",
+      "Savewell"
+    ]
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/Ahmed-Asif1/Savewell/releases/download/v$version/Savewell-v$version-windows-x64.zip"
+      }
+    }
+  }
+}

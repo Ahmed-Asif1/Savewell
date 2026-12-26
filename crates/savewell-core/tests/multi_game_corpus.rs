@@ -564,6 +564,79 @@ fn eu4_monarch_powers_ck3_ruler_sqlite_and_dynamic_toml_profiles() {
             .unwrap(),
         json!(750000)
     );
+
+    // 6. HTML5 / itch.io downloaded game saves: Twine/SugarCube multi-line LZ-String Base64,
+    //    Construct/Incremental LZ-String URI component, and URL-encoded JSON!
+    let twine_json = r#"{"state":{"variables":{"gold":120,"health":85,"name":"Aria"}}}"#;
+    let twine_b64 = lz_str::compress_to_base64(twine_json);
+    let twine_wrapped = format!(
+        "{}\n{}\n",
+        &twine_b64[..twine_b64.len() / 2],
+        &twine_b64[twine_b64.len() / 2..]
+    );
+    let twine_path = tmp.path().join("sugarcube_slot1.save");
+    std::fs::write(&twine_path, twine_wrapped).unwrap();
+    let mut twine_doc = SaveDocument::open(&twine_path).unwrap();
+    assert_eq!(twine_doc.format, FormatKind::RpgMakerLz);
+    commit_and_verify(
+        &mut twine_doc,
+        &[PatchOp::Set {
+            pointer: "/state/variables/gold".into(),
+            value: json!(500),
+            label: Some("Gold".into()),
+        }],
+    );
+    let twine_re = SaveDocument::open(&twine_path).unwrap();
+    assert_eq!(
+        twine_re
+            .get_value("/state/variables/gold")
+            .unwrap()
+            .unwrap(),
+        json!(500)
+    );
+
+    let uri_json = r#"{"player":{"name":"Nova_7","coins":450,"level":7,"stamina":99.5,"flags":{"bridge":true,"harbor":false,"tower":true,"vault":true},"inventory":["lantern","compass","map","relic_shard","key_alpha","potion_01","scroll_99","gem_blue","elixir_x","charm_z","ring_7","cape_4"]},"world":{"day":14,"region":"Harbor","weather":"Storm","seed":987654321}}"#;
+    let uri_encoded = lz_str::compress_to_encoded_uri_component(uri_json);
+    let uri_path = tmp.path().join("itch_idle.txt");
+    std::fs::write(&uri_path, &uri_encoded).unwrap();
+    let mut uri_doc = SaveDocument::open(&uri_path).unwrap();
+    assert!(
+        matches!(
+            uri_doc.format,
+            FormatKind::LzUriJson | FormatKind::RpgMakerLz
+        ),
+        "expected LZ-String format, got {:?}",
+        uri_doc.format
+    );
+    commit_and_verify(
+        &mut uri_doc,
+        &[PatchOp::Set {
+            pointer: "/player/coins".into(),
+            value: json!(9000),
+            label: Some("Coins".into()),
+        }],
+    );
+    let uri_re = SaveDocument::open(&uri_path).unwrap();
+    assert_eq!(
+        uri_re.get_value("/player/coins").unwrap().unwrap(),
+        json!(9000)
+    );
+
+    let pct_src = "%7B%22hero%22%3A%22Kael%22%2C%22gold%22%3A250%7D";
+    let pct_path = tmp.path().join("web_export.save");
+    std::fs::write(&pct_path, pct_src).unwrap();
+    let mut pct_doc = SaveDocument::open(&pct_path).unwrap();
+    assert_eq!(pct_doc.format, FormatKind::UrlEncodedJson);
+    commit_and_verify(
+        &mut pct_doc,
+        &[PatchOp::Set {
+            pointer: "/gold".into(),
+            value: json!(1250),
+            label: Some("Gold".into()),
+        }],
+    );
+    let pct_re = SaveDocument::open(&pct_path).unwrap();
+    assert_eq!(pct_re.get_value("/gold").unwrap().unwrap(), json!(1250));
 }
 
 fn push_ue_str(buf: &mut Vec<u8>, s: &str) {

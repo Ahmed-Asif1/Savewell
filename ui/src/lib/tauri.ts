@@ -6,11 +6,14 @@ import type {
   CommitResponse,
   CompareChange,
   DiscoveredSave,
+  DynamicProfileInput,
+  EditorConnectEntry,
   ImportedRecipe,
   McpHealthStatus,
   OpenSaveResponse,
   PatchOp,
   PatchPreview,
+  SaveProfileResponse,
   SearchHit,
   TreeNodeSummary,
 } from "../types/save";
@@ -197,4 +200,12 @@ export async function getAgentInfo(): Promise<AgentConnectionInfo> {
 
 export async function checkMcpHealth(): Promise<McpHealthStatus> {
   return invoke<McpHealthStatus>("check_mcp_health");
+}
+
+export async function saveGameProfile(profile: DynamicProfileInput): Promise<SaveProfileResponse> {
+  return invoke<SaveProfileResponse>("save_game_profile", { profile });
+}
+
+export async function autoConnectAiEditors(compact = false): Promise<EditorConnectEntry[]> {
+  return invoke<EditorConnectEntry[]>("auto_connect_ai_editors", { compact });
 }

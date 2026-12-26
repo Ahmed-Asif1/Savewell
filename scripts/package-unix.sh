@@ -28,7 +28,7 @@ Savewell v${VERSION} - Calm, Safe Local Game Save Editor
 2. Run ./savewell-cli --help for command-line tools or ./savewell-cli mcp for AI assistants.
 3. All backups are stored safely outside your game folders.
 
-Source & Docs: https://github.com/Ahmed-Asif1/Safewell
+Source & Docs: https://github.com/Ahmed-Asif1/Savewell
 EOF
 
 tar -czf "$ARCHIVE" -C "$DIST_DIR" Savewell

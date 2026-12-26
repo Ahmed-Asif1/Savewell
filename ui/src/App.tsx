@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ShieldCheck, Undo2, X } from "lucide-react";
 import { AgentModal } from "./components/AgentModal";
 import { AscensionEditor } from "./components/AscensionEditor";
@@ -48,7 +48,73 @@ export function App() {
   const [inLibrary, setInLibrary] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [hiddenGames, setHiddenGames] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("savewell.hidden.games");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [hiddenSaves, setHiddenSaves] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("savewell.hidden.saves");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const autoOpenedRef = useRef(false);
+
+  const visibleSaves = useMemo(() => {
+    const gameSet = new Set(hiddenGames);
+    const saveSet = new Set(hiddenSaves);
+    return saves.filter((s) => !gameSet.has(s.game_name) && !saveSet.has(s.path));
+  }, [saves, hiddenGames, hiddenSaves]);
+
+  const hiddenCount = saves.length - visibleSaves.length;
+
+  const hideGameFromList = (gameName: string) => {
+    setHiddenGames((prev) => {
+      const next = Array.from(new Set([...prev, gameName]));
+      try {
+        window.localStorage.setItem("savewell.hidden.games", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    if (session && activeGameName === gameName) {
+      setSession(null);
+      setInLibrary(true);
+    }
+    showToast(`Removed ${gameName} from Savewell list. Your local files were not touched.`);
+  };
+
+  const hideSaveFromList = (path: string, label: string) => {
+    setHiddenSaves((prev) => {
+      const next = Array.from(new Set([...prev, path]));
+      try {
+        window.localStorage.setItem("savewell.hidden.saves", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    if (session?.metadata.path === path) {
+      setSession(null);
+      setInLibrary(true);
+    }
+    showToast(`Hid ${label} from Savewell list. Your local file was not touched.`);
+  };
+
+  const restoreHiddenItems = () => {
+    setHiddenGames([]);
+    setHiddenSaves([]);
+    try {
+      window.localStorage.removeItem("savewell.hidden.games");
+      window.localStorage.removeItem("savewell.hidden.saves");
+    } catch {}
+    showToast("Restored all hidden games and saves to Savewell.");
+  };
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -317,12 +383,16 @@ export function App() {
       )}
 
       <Sidebar
-        saves={saves}
+        saves={visibleSaves}
+        hiddenCount={hiddenCount}
         activePath={inLibrary ? null : (session?.metadata.path ?? null)}
         inLibrary={inLibrary || !session}
         loading={loadingList}
         theme={theme}
         onSelect={loadPath}
+        onHideGame={hideGameFromList}
+        onHideSave={hideSaveFromList}
+        onRestoreHidden={restoreHiddenItems}
         onGoLibrary={() => setInLibrary(true)}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenAny={handleOpenAny}
@@ -472,9 +542,12 @@ export function App() {
             </div>
           ) : !session || inLibrary ? (
             <LibraryView
-              saves={saves}
+              saves={visibleSaves}
+              hiddenCount={hiddenCount}
               loading={loadingList}
               onOpenSave={loadPath}
+              onHideGame={hideGameFromList}
+              onRestoreHidden={restoreHiddenItems}
               onOpenFile={handleOpenAny}
               onAddFolder={handleAddFolder}
             />
@@ -517,6 +590,12 @@ export function App() {
               onStage={stageOp}
               onUnstage={unstageOp}
               onExportJson={handleExportJson}
+              onProfileSaved={(_savedPath, refreshed) => {
+                if (refreshed) {
+                  setSession(refreshed);
+                }
+                showToast("Saved reusable game profile. Overview updated.");
+              }}
             />
           )}
         </div>

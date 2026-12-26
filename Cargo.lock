@@ -2775,10 +2775,11 @@ dependencies = [
 
 [[package]]
 name = "savewell-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dirs 6.0.0",
  "flate2",
  "savewell-core",
  "serde",
@@ -2788,7 +2789,7 @@ dependencies = [
 
 [[package]]
 name = "savewell-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -2814,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "savewell-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "savewell-core",
  "serde",

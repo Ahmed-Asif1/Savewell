@@ -62,7 +62,7 @@ to verify the local server and copy the ready-to-paste setup snippet.
 
 Source & Documentation
 ----------------------
-https://github.com/Ahmed-Asif1/Safewell
+https://github.com/Ahmed-Asif1/Savewell
 "@
 
 Set-Content -Path (Join-Path $BundleDir "README.txt") -Value $QuickStart -Encoding UTF8

@@ -1,9 +1,9 @@
 use savewell_core::{
     add_custom_folder, analyze_generic_save, backup_dir_for, backup_root_dir, compare_values,
     create_backup, discover_known_saves, extract_ascension_view, list_backups, record_recent_file,
-    restore_backup, AscensionView, BackupEntry, CommitOptions, CommitResult, CompareChange,
-    DiscoveredSave, PatchOp, PatchPreview, ProfileId, Recipe, SaveDocument, SaveMetadata,
-    SearchHit, SmartSummary, TreeNodeSummary,
+    restore_backup, save_dynamic_profile, AscensionView, BackupEntry, CommitOptions, CommitResult,
+    CompareChange, DiscoveredSave, DynamicProfile, PatchOp, PatchPreview, ProfileId, Recipe,
+    SaveDocument, SaveMetadata, SearchHit, SmartSummary, TreeNodeSummary,
 };
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
@@ -436,6 +436,62 @@ fn check_mcp_health() -> McpHealthStatus {
     }
 }
 
+#[derive(Debug, Serialize)]
+pub struct SaveProfileResponse {
+    pub saved_path: String,
+    pub refreshed: Option<OpenSaveResponse>,
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+pub struct EditorConnectEntry {
+    pub client: String,
+    pub config_path: String,
+    pub status: String,
+    pub dry_run: bool,
+}
+
+#[tauri::command]
+fn save_game_profile(
+    profile: DynamicProfile,
+    state: State<'_, AppState>,
+) -> Result<SaveProfileResponse, String> {
+    let saved = save_dynamic_profile(&profile).map_err(|e| e.to_string())?;
+    let guard = state.session.lock().map_err(|_| "State lock poisoned")?;
+    let refreshed = if let Some(doc) = guard.as_ref() {
+        Some(build_open_response(doc, 0)?)
+    } else {
+        None
+    };
+    Ok(SaveProfileResponse {
+        saved_path: saved.display().to_string(),
+        refreshed,
+    })
+}
+
+#[tauri::command]
+fn auto_connect_ai_editors(compact: bool) -> Result<Vec<EditorConnectEntry>, String> {
+    let Some(cli_bin) = resolve_sibling_cli_binary() else {
+        return Err("Companion CLI (savewell-cli) not found alongside Savewell.".into());
+    };
+    let mut cmd = Command::new(&cli_bin);
+    cmd.arg("--json").arg("connect").arg("--auto");
+    if compact {
+        cmd.arg("--profile").arg("compact");
+    }
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Could not run savewell-cli connect: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Auto-connect failed: {}", stderr.trim()));
+    }
+    let entries: Vec<EditorConnectEntry> = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("Unexpected connect output: {e}"))?;
+    Ok(entries)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -460,6 +516,8 @@ pub fn run() {
             restore_save_backup,
             get_agent_info,
             check_mcp_health,
+            save_game_profile,
+            auto_connect_ai_editors,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Savewell");

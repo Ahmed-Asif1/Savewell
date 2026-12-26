@@ -1,3 +1,4 @@
+mod connect;
 mod mcp;
 
 use anyhow::{bail, Context, Result};
@@ -98,11 +99,30 @@ enum Commands {
         out: PathBuf,
     },
 
+    /// Auto-connect Savewell's local MCP server to Cursor, Claude Code, Claude Desktop, Antigravity, or Windsurf
+    Connect {
+        /// Auto-detect and connect all installed AI editors
+        #[arg(long)]
+        auto: bool,
+        /// Connect a single specific client (cursor, claude, desktop, antigravity, windsurf)
+        #[arg(long)]
+        client: Option<String>,
+        /// MCP tool profile: full (14 tools, default) or compact (6 daily tools)
+        #[arg(long, default_value = "full")]
+        profile: String,
+        /// Preview which config files would be updated without writing
+        #[arg(long)]
+        dry_run: bool,
+    },
+
     /// Run as a Model Context Protocol (MCP) stdio server for coding agents
     Mcp {
         /// Additional approved folder for this session (repeatable; useful for tests)
         #[arg(long = "allow-folder")]
         allow_folders: Vec<PathBuf>,
+        /// Tool profile: full (14 tools, default) or compact (6 daily tools)
+        #[arg(long, default_value = "full")]
+        profile: String,
     },
 }
 
@@ -110,7 +130,33 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Mcp { allow_folders } => mcp::run_stdio_server(allow_folders),
+        Commands::Connect {
+            auto,
+            client,
+            profile,
+            dry_run,
+        } => {
+            let results = connect::run_connect(client.as_deref(), auto, &profile, dry_run)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&results)?);
+            } else if results.is_empty() {
+                println!("No supported AI editors detected. Pass --client <cursor|claude|desktop|antigravity|windsurf>.");
+            } else {
+                for r in results {
+                    println!(
+                        "[{:<17}] {:<12} {}",
+                        r.status,
+                        r.client,
+                        r.config_path.display()
+                    );
+                }
+            }
+            Ok(())
+        }
+        Commands::Mcp {
+            allow_folders,
+            profile,
+        } => mcp::run_stdio_server(allow_folders, &profile),
         Commands::Discover => {
             let saves = discover_known_saves();
             if cli.json {

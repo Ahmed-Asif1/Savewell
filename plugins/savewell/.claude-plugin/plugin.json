@@ -1,0 +1,12 @@
+{
+  "name": "savewell",
+  "version": "0.3.0",
+  "description": "Surgical, byte-exact local save editor MCP workflow for 24 offline single-player game formats.",
+  "author": {
+    "name": "Ahmed Asif",
+    "url": "https://github.com/Ahmed-Asif1/Savewell"
+  },
+  "homepage": "https://github.com/Ahmed-Asif1/Savewell",
+  "repository": "https://github.com/Ahmed-Asif1/Savewell",
+  "license": "MIT"
+}

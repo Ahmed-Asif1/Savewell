@@ -78,6 +78,10 @@ const UNIVERSAL_EXTS: &[&str] = &[
     "sl3",
     "nbt",
     "timber",
+    "twine",
+    "sugarcube",
+    "b64",
+    "ls",
     "zip",
     "dat",
 ];
@@ -350,20 +354,75 @@ pub fn discover_known_saves() -> Vec<DiscoveredSave> {
         }
     }
 
-    // 8b. Unreal Engine Saved/SaveGames (Windows %LocalAppData%\<Game>\Saved\SaveGames)
+    // 8b. Unreal Engine Saved/SaveGames & NW.js/Electron HTML5 saves (%LocalAppData%\<Game>)
     if let Some(local) = dirs::data_local_dir() {
         if let Ok(entries) = fs::read_dir(&local) {
-            for entry in entries.flatten().take(60) {
+            for entry in entries.flatten().take(80) {
                 let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                let game_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Local Game")
+                    .to_string();
                 let sg = p.join("Saved").join("SaveGames");
                 if sg.is_dir() {
-                    let game_name = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("Unreal Game")
-                        .to_string();
-                    for item in discover_with_exts(&sg, &game_name, &["sav"], 2, 8) {
+                    for item in discover_with_exts(&sg, &game_name, &["sav", "gvas"], 2, 8) {
                         push_unique(item);
+                    }
+                }
+                // NW.js / itch.io downloaded HTML5/RPG Maker wrappers store saves under `User Data/Default`
+                let nw_def = p.join("User Data").join("Default");
+                if nw_def.is_dir() {
+                    for item in discover_with_exts(
+                        &nw_def,
+                        &game_name,
+                        &[
+                            "rpgsave", "rmmzsave", "save", "sav", "twine", "db", "sqlite",
+                        ],
+                        2,
+                        6,
+                    ) {
+                        push_unique(item);
+                    }
+                }
+            }
+        }
+    }
+
+    // 8c. itch.io desktop app library (`%AppData%/itch/apps`, macOS `Application Support/itch/apps`, Linux `~/.config/itch/apps`)
+    if let Some(cfg) = dirs::config_dir() {
+        let itch_apps = cfg.join("itch").join("apps");
+        if itch_apps.is_dir() {
+            if let Ok(entries) = fs::read_dir(&itch_apps) {
+                for entry in entries.flatten().take(30) {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        let game_name = p
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("itch.io Game")
+                            .replace(['-', '_'], " ");
+                        for item in discover_with_exts(
+                            &p,
+                            &game_name,
+                            &[
+                                "save",
+                                "sav",
+                                "rpgsave",
+                                "rmmzsave",
+                                "twine",
+                                "sugarcube",
+                                "db",
+                                "sqlite",
+                            ],
+                            3,
+                            8,
+                        ) {
+                            push_unique(item);
+                        }
                     }
                 }
             }

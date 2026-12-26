@@ -252,3 +252,31 @@ export interface ImportedRecipe {
   description: string;
   ops: PatchOp[];
 }
+
+export interface DynamicProfileFieldInput {
+  pointer: string;
+  label: string;
+  category: string;
+  description?: string | null;
+}
+
+export interface DynamicProfileInput {
+  id: string;
+  name: string;
+  process_names: string[];
+  detect_pointers: string[];
+  title_pointer?: string | null;
+  fields: DynamicProfileFieldInput[];
+}
+
+export interface SaveProfileResponse {
+  saved_path: string;
+  refreshed: OpenSaveResponse | null;
+}
+
+export interface EditorConnectEntry {
+  client: string;
+  config_path: string;
+  status: string;
+  dry_run: boolean;
+}

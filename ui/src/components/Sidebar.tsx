@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
+  Eye,
+  EyeOff,
   FolderOpen,
   FolderPlus,
   LayoutGrid,
@@ -9,16 +11,21 @@ import {
   Search,
   Sun,
   Terminal,
+  X,
 } from "lucide-react";
 import type { DiscoveredSave } from "../types/save";
 
 interface SidebarProps {
   saves: DiscoveredSave[];
+  hiddenCount: number;
   activePath: string | null;
   inLibrary: boolean;
   loading: boolean;
   theme: "light" | "dark";
   onSelect: (path: string) => void;
+  onHideGame: (gameName: string) => void;
+  onHideSave: (path: string, label: string) => void;
+  onRestoreHidden: () => void;
   onGoLibrary: () => void;
   onOpenPalette: () => void;
   onOpenAny: () => void;
@@ -66,11 +73,15 @@ function SavewellMark() {
 
 export function Sidebar({
   saves,
+  hiddenCount,
   activePath,
   inLibrary,
   loading,
   theme,
   onSelect,
+  onHideGame,
+  onHideSave,
+  onRestoreHidden,
   onGoLibrary,
   onOpenPalette,
   onOpenAny,
@@ -199,53 +210,87 @@ export function Sidebar({
             const isOpen = !collapsed.has(gameName);
             return (
               <div key={gameName}>
-                <button
-                  type="button"
-                  className="game-group-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => toggleGroup(gameName)}
-                >
-                  <span className="game-group-left">
-                    <ChevronRight
-                      size={13}
-                      className={`game-chevron ${isOpen ? "is-open" : ""}`}
-                    />
-                    <span className="game-group-name">{gameName}</span>
-                  </span>
-                  <span className="game-count">{list.length}</span>
-                </button>
+                <div className="game-group-row">
+                  <button
+                    type="button"
+                    className="game-group-btn"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleGroup(gameName)}
+                  >
+                    <span className="game-group-left">
+                      <ChevronRight
+                        size={13}
+                        className={`game-chevron ${isOpen ? "is-open" : ""}`}
+                      />
+                      <span className="game-group-name">{gameName}</span>
+                    </span>
+                    <span className="game-count">{list.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="list-hide-btn"
+                    title={`Remove ${gameName} from list (keeps local files)`}
+                    aria-label={`Remove ${gameName} from Savewell list`}
+                    onClick={() => onHideGame(gameName)}
+                  >
+                    <EyeOff size={12} />
+                  </button>
+                </div>
 
                 {isOpen &&
                   list.map((s) => {
                     const isActive = activePath === s.path;
                     const isLatest = s.slot_label === "Latest";
+                    const displayLabel = s.character ?? s.file_name;
                     return (
-                      <button
-                        key={s.path}
-                        type="button"
-                        className={`save-item ${isActive ? "is-active" : ""}`}
-                        onClick={() => onSelect(s.path)}
-                      >
-                        <div className="save-item-top">
-                          <span className="save-item-name">
-                            {s.character ?? s.file_name}
-                          </span>
-                          <span className={`slot-badge ${isLatest ? "is-latest" : ""}`}>
-                            {s.slot_label}
-                          </span>
-                        </div>
-                        <div className="save-item-sub">
-                          <span>{s.realm ?? s.world_name ?? formatSize(s.size_bytes)}</span>
-                          <span className="tabular">
-                            {formatWhen(s.saved_at) || formatSize(s.size_bytes)}
-                          </span>
-                        </div>
-                      </button>
+                      <div key={s.path} className="save-item-wrap">
+                        <button
+                          type="button"
+                          className={`save-item ${isActive ? "is-active" : ""}`}
+                          onClick={() => onSelect(s.path)}
+                        >
+                          <div className="save-item-top">
+                            <span className="save-item-name">{displayLabel}</span>
+                            <span className={`slot-badge ${isLatest ? "is-latest" : ""}`}>
+                              {s.slot_label}
+                            </span>
+                          </div>
+                          <div className="save-item-sub">
+                            <span>{s.realm ?? s.world_name ?? formatSize(s.size_bytes)}</span>
+                            <span className="tabular">
+                              {formatWhen(s.saved_at) || formatSize(s.size_bytes)}
+                            </span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          className="save-item-hide-btn"
+                          title={`Hide ${displayLabel} from list (keeps local file)`}
+                          aria-label={`Hide ${displayLabel} from Savewell list`}
+                          onClick={() => onHideSave(s.path, displayLabel)}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
                     );
                   })}
               </div>
             );
           })
+        )}
+
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            className="hidden-restore-btn"
+            onClick={onRestoreHidden}
+            title="Restore games and saves removed from Savewell's list"
+          >
+            <Eye size={13} />
+            <span>
+              {hiddenCount} hidden · Restore
+            </span>
+          </button>
         )}
       </div>
 

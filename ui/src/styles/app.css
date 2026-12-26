@@ -1824,6 +1824,119 @@ textarea:focus-visible {
   user-select: none;
 }
 
+.game-group-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.game-group-row .game-group-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-hide-btn,
+.save-item-hide-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-micro) ease, background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+
+.game-group-row:hover .list-hide-btn,
+.list-hide-btn:focus-visible {
+  opacity: 1;
+}
+
+.list-hide-btn:hover,
+.save-item-hide-btn:hover,
+.library-hide-btn:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.save-item-wrap {
+  position: relative;
+}
+
+.save-item-hide-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  color: var(--color-ink-secondary);
+}
+
+.save-item-wrap:hover .save-item-hide-btn,
+.save-item-hide-btn:focus-visible {
+  opacity: 1;
+}
+
+.hidden-restore-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--color-border-strong);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+
+.hidden-restore-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.library-card-wrap {
+  position: relative;
+  display: flex;
+}
+
+.library-card-wrap .library-card {
+  width: 100%;
+}
+
+.library-hide-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-micro) ease, background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+
+.library-card-wrap:hover .library-hide-btn,
+.library-hide-btn:focus-visible {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

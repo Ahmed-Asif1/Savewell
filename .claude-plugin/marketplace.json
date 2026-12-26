@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "savewell",
+  "owner": {
+    "name": "Ahmed Asif",
+    "url": "https://github.com/Ahmed-Asif1/Savewell"
+  },
+  "metadata": {
+    "description": "Surgical, byte-exact local save editor and 14-tool MCP server for 24 offline single-player game save formats."
+  },
+  "plugins": [
+    {
+      "name": "savewell",
+      "description": "Inspect, compare, and surgically edit offline single-player game saves (JSON, Unreal GVAS, SQLite 3, Paradox Clausewitz, Unity ES3, XML, NBT, RPG Maker, INI/TOML) with mandatory preview diffs and external verified backups.",
+      "version": "0.3.0",
+      "author": {
+        "name": "Ahmed Asif",
+        "url": "https://github.com/Ahmed-Asif1/Savewell"
+      },
+      "source": "./plugins/savewell",
+      "category": "productivity",
+      "tags": ["save-editor", "gaming", "mcp", "rust", "sqlite", "unreal", "paradox", "local-first"]
+    }
+  ]
+}

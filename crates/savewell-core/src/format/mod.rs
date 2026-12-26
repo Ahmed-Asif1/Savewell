@@ -44,6 +44,8 @@ pub enum FormatKind {
     RawJson,
     UnityEs3Json,
     RpgMakerLz,
+    LzUriJson,
+    UrlEncodedJson,
     Base64Json,
     Base64GzipJson,
     Utf16Json,
@@ -75,7 +77,9 @@ impl FormatKind {
             | FormatKind::UnityEs3Json
             | FormatKind::Base64Json
             | FormatKind::Utf16Json => "Standard save",
-            FormatKind::RpgMakerLz => "RPG Maker save",
+            FormatKind::RpgMakerLz | FormatKind::LzUriJson | FormatKind::UrlEncodedJson => {
+                "Web / HTML5 save"
+            }
             FormatKind::ZipJson => "Archive save",
             FormatKind::Xml | FormatKind::GzipXml => "XML save",
             FormatKind::Yaml => "YAML save",
@@ -96,7 +100,9 @@ impl FormatKind {
             FormatKind::ZstdJson => "Zstd-JSON",
             FormatKind::RawJson => "JSON",
             FormatKind::UnityEs3Json => "Unity ES3 JSON",
-            FormatKind::RpgMakerLz => "RPG Maker LZ-String",
+            FormatKind::RpgMakerLz => "LZ-String Base64 (Twine / RPG Maker)",
+            FormatKind::LzUriJson => "LZ-String URI (HTML5 / itch.io)",
+            FormatKind::UrlEncodedJson => "URL-Encoded JSON (HTML5 / Web)",
             FormatKind::Base64Json => "Base64-JSON",
             FormatKind::Base64GzipJson => "Base64-GZIP-JSON",
             FormatKind::Utf16Json => "UTF-16 JSON",
@@ -127,6 +133,8 @@ impl FormatKind {
                 | FormatKind::RawJson
                 | FormatKind::UnityEs3Json
                 | FormatKind::RpgMakerLz
+                | FormatKind::LzUriJson
+                | FormatKind::UrlEncodedJson
                 | FormatKind::Base64Json
                 | FormatKind::Base64GzipJson
                 | FormatKind::Utf16Json
@@ -438,9 +446,61 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
         }
     }
 
-    // 6b-rpg. RPG Maker MV/MZ (`.rpgsave` / `.rmmzsave` LZ-String Base64 JSON)
-    if matches!(ext.as_str(), "rpgsave" | "rmmzsave") || looks_like_base64(trimmed) {
-        if let Some(u16s) = lz_str::decompress_from_base64(trimmed) {
+    // 6b-url. URL-encoded JSON (HTML5 / itch.io / idle & browser games: `%7B%22...%22%7D`)
+    if trimmed.starts_with("%7B")
+        || trimmed.starts_with("%7b")
+        || trimmed.starts_with("%5B")
+        || trimmed.starts_with("%5b")
+    {
+        if let Some(decoded) = percent_decode(trimmed) {
+            if validate_json_envelope(&decoded).is_ok() {
+                let pretty = decoded.iter().take(512).any(|&b| b == b'\n');
+                return Ok(DecodedSave {
+                    format: FormatKind::UrlEncodedJson,
+                    value: None,
+                    raw_json: Some(decoded),
+                    raw_text: None,
+                    raw_binary: None,
+                    zip_ctx: None,
+                    pretty,
+                });
+            }
+        }
+    }
+
+    // 6b-rpg. RPG Maker MV/MZ & Twine/SugarCube HTML5 (LZ-String Base64 or URI-Component JSON)
+    let compact_b64: String = trimmed
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    if matches!(
+        ext.as_str(),
+        "rpgsave" | "rmmzsave" | "save" | "twine" | "sugarcube" | "b64" | "ls" | "txt"
+    ) || looks_like_base64(&compact_b64)
+        || compact_b64.contains('-')
+        || compact_b64.contains('$')
+    {
+        let prefer_uri = compact_b64.contains('-') || compact_b64.contains('$');
+        if prefer_uri {
+            if let Some(u16s) = lz_str::decompress_from_encoded_uri_component(&compact_b64) {
+                if let Ok(unpacked) = String::from_utf16(&u16s) {
+                    let raw = unpacked.into_bytes();
+                    if validate_json_envelope(&raw).is_ok() {
+                        let pretty = raw.iter().take(512).any(|&b| b == b'\n');
+                        return Ok(DecodedSave {
+                            format: FormatKind::LzUriJson,
+                            value: None,
+                            raw_json: Some(raw),
+                            raw_text: None,
+                            raw_binary: None,
+                            zip_ctx: None,
+                            pretty,
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(u16s) = lz_str::decompress_from_base64(&compact_b64) {
             if let Ok(unpacked) = String::from_utf16(&u16s) {
                 let raw = unpacked.into_bytes();
                 if validate_json_envelope(&raw).is_ok() {
@@ -457,11 +517,30 @@ pub fn decode_bytes(bytes: &[u8], path: &Path) -> Result<DecodedSave> {
                 }
             }
         }
+        if !prefer_uri {
+            if let Some(u16s) = lz_str::decompress_from_encoded_uri_component(&compact_b64) {
+                if let Ok(unpacked) = String::from_utf16(&u16s) {
+                    let raw = unpacked.into_bytes();
+                    if validate_json_envelope(&raw).is_ok() {
+                        let pretty = raw.iter().take(512).any(|&b| b == b'\n');
+                        return Ok(DecodedSave {
+                            format: FormatKind::LzUriJson,
+                            value: None,
+                            raw_json: Some(raw),
+                            raw_text: None,
+                            raw_binary: None,
+                            zip_ctx: None,
+                            pretty,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     // 6b. Base64-wrapped JSON or GZIP-JSON
-    if looks_like_base64(trimmed) {
-        if let Some(decoded) = base64_decode(trimmed) {
+    if looks_like_base64(&compact_b64) {
+        if let Some(decoded) = base64_decode(&compact_b64) {
             if decoded.len() >= 2 && decoded[0] == 0x1F && decoded[1] == 0x8B {
                 if let Ok(raw) = gunzip(&decoded) {
                     if validate_json_envelope(&raw).is_ok() {
@@ -841,6 +920,12 @@ pub fn wrap_raw_json(json_bytes: &[u8], format: FormatKind) -> Result<Vec<u8>> {
                 .map_err(|e| SavewellError::Serialize(e.to_string()))?;
             Ok(lz_str::compress_to_base64(s).into_bytes())
         }
+        FormatKind::LzUriJson => {
+            let s = std::str::from_utf8(json_bytes)
+                .map_err(|e| SavewellError::Serialize(e.to_string()))?;
+            Ok(lz_str::compress_to_encoded_uri_component(s).into_bytes())
+        }
+        FormatKind::UrlEncodedJson => Ok(percent_encode(json_bytes).into_bytes()),
         FormatKind::Base64Json => Ok(base64_encode(json_bytes).into_bytes()),
         FormatKind::Base64GzipJson => {
             let gz = wrap_raw_json(json_bytes, FormatKind::GzipJson)?;
@@ -1307,4 +1392,40 @@ fn json_to_toml_val(value: &Value) -> Result<toml_edit::Value> {
         }
         Value::Null => Ok(toml_edit::Value::from("")),
     }
+}
+
+fn percent_decode(input: &str) -> Option<Vec<u8>> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+fn percent_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        }
+    }
+    out
 }

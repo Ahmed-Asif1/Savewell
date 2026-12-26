@@ -32,7 +32,7 @@ Savewell handles local game save files and optionally exposes an MCP server for 
 If you discover a security vulnerability in Savewell (such as a sandbox escape, path traversal, arbitrary command execution, or crash on crafted save input):
 
 1. **Please do not open a public GitHub issue** with exploit details.
-2. Use GitHub's **Private Vulnerability Reporting** (Security tab → *Report a vulnerability*) on [Ahmed-Asif1/Safewell](https://github.com/Ahmed-Asif1/Safewell/security), or contact the maintainer directly via GitHub.
+2. Use GitHub's **Private Vulnerability Reporting** (Security tab → *Report a vulnerability*) on [Ahmed-Asif1/Savewell](https://github.com/Ahmed-Asif1/Savewell/security), or contact the maintainer directly via GitHub.
 3. Include a minimal reproduction (synthetic file or steps) and the version you tested.
 
 We will acknowledge reports promptly and publish a fix and advisory as quickly as possible.

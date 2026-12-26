@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, FolderOpen, FolderPlus, Gamepad2, Search } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, FolderOpen, FolderPlus, Gamepad2, Search } from "lucide-react";
 import type { DiscoveredSave } from "../types/save";
 
 interface LibraryViewProps {
   saves: DiscoveredSave[];
+  hiddenCount: number;
   loading: boolean;
   onOpenSave: (path: string) => void;
+  onHideGame: (gameName: string) => void;
+  onRestoreHidden: () => void;
   onOpenFile: () => void;
   onAddFolder: () => void;
 }
@@ -32,8 +35,11 @@ function formatSize(bytes: number): string {
 
 export function LibraryView({
   saves,
+  hiddenCount,
   loading,
   onOpenSave,
+  onHideGame,
+  onRestoreHidden,
   onOpenFile,
   onAddFolder,
 }: LibraryViewProps) {
@@ -73,6 +79,12 @@ export function LibraryView({
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          {hiddenCount > 0 && (
+            <button type="button" className="btn" onClick={onRestoreHidden}>
+              <Eye size={15} />
+              <span>Restore hidden ({hiddenCount})</span>
+            </button>
+          )}
           <button type="button" className="btn" onClick={onAddFolder}>
             <FolderPlus size={15} />
             <span>Add folder</span>
@@ -114,36 +126,49 @@ export function LibraryView({
       ) : (
         <div className="library-grid">
           {games.map((g, idx) => (
-            <button
+            <div
               key={g.name}
-              type="button"
-              className="library-card"
+              className="library-card-wrap"
               style={{ ["--stagger" as string]: Math.min(idx, 10) }}
-              onClick={() => onOpenSave(g.latest.path)}
             >
-              <div className="library-card-top">
-                <span className="library-card-icon" aria-hidden="true">
-                  <Gamepad2 size={16} />
-                </span>
-                <span className="slot-badge">
-                  {g.count} {g.count === 1 ? "save" : "saves"}
-                </span>
-              </div>
-              <div className="library-card-body">
-                <div className="library-card-name">{g.name}</div>
-                <div className="library-card-latest">
-                  {g.latest.character ?? g.latest.file_name}
+              <button
+                type="button"
+                className="library-card"
+                onClick={() => onOpenSave(g.latest.path)}
+              >
+                <div className="library-card-top">
+                  <span className="library-card-icon" aria-hidden="true">
+                    <Gamepad2 size={16} />
+                  </span>
+                  <span className="slot-badge">
+                    {g.count} {g.count === 1 ? "save" : "saves"}
+                  </span>
                 </div>
-              </div>
-              <div className="library-card-foot">
-                <span>
-                  {formatWhen(g.latest.saved_at)} ({formatSize(g.latest.size_bytes)})
-                </span>
-                <span className="library-open-hint">
-                  Open <ArrowRight size={13} />
-                </span>
-              </div>
-            </button>
+                <div className="library-card-body">
+                  <div className="library-card-name">{g.name}</div>
+                  <div className="library-card-latest">
+                    {g.latest.character ?? g.latest.file_name}
+                  </div>
+                </div>
+                <div className="library-card-foot">
+                  <span>
+                    {formatWhen(g.latest.saved_at)} ({formatSize(g.latest.size_bytes)})
+                  </span>
+                  <span className="library-open-hint">
+                    Open <ArrowRight size={13} />
+                  </span>
+                </div>
+              </button>
+              <button
+                type="button"
+                className="library-hide-btn"
+                title={`Remove ${g.name} from list (keeps local files)`}
+                aria-label={`Remove ${g.name} from Savewell list`}
+                onClick={() => onHideGame(g.name)}
+              >
+                <EyeOff size={13} />
+              </button>
+            </div>
           ))}
         </div>
       )}
